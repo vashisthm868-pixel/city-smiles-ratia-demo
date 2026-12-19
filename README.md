@@ -25,3 +25,7 @@ Branding and clinic photographs belong to their respective owners.
 Open `#billing` for the invoice list or `#dues` for due balances. Enter the fee, cumulative amount received and due date, then save before printing or sharing the A4 invoice. Marking the balance paid removes it from the reminder queue. Run `node test-billing.mjs` to check the billing rules.
 
 WhatsApp drafts use the active WhatsApp account. Verify the sending number before opening a chat. Use Share PDF to select the recipient on supported devices or attach the download manually. The app does not verify the sender, deliver unattended reminders, or send real invoices.
+
+## Separate clinic integration
+
+[Activation and testing guide](SETUP.md) covers the server-backed booking form, staff desk, database migration, PDF delivery, scheduled WhatsApp reminders and deployment settings. Both live-data pages are disabled by default. The demo stays independent.

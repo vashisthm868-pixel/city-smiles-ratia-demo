@@ -98,6 +98,7 @@ function WhatsAppDemo({visit,billMode}){
 }
 
 function App(){
+ const [state,set]=useState(null),[day,pick]=useState(''),[view,go]=useState(0),[q,search]=useState(''),[modal,show]=useState(null),[msg,tell]=useState(''),[err,error]=useState(''),[busy,lock]=useState(false),[menu,open]=useState(false),[filter,select]=useState('All'),[draft,edit]=useState({}),[tab,change]=useState('Visit'),[chart,mark]=useState({}),[tooth,focus]=useState(11),[slot,dateSet]=useState(''),[doctor,assign]=useState(''),[start,from]=useState(''),[end,to]=useState('')
  const [changed,setChanged]=useState(false)
  const [businessDay,setDay]=useState(today)
  useEffect(()=>{const timer=setInterval(()=>setDay(today()),60000);return()=>clearInterval(timer)},[])
@@ -108,7 +109,7 @@ function App(){
   sessionStorage.lastBillNotice=businessDay
   navigator.serviceWorker.ready.then(reg=>reg.showNotification('City Smiles · Demo',{body:'Review outstanding invoices in Billing.',tag:'billing-due',icon:'./tooth.svg'})).catch(()=>sessionStorage.removeItem('lastBillNotice'))
  },[state,businessDay])
- const [state,set]=useState(null),[day,pick]=useState(''),[view,go]=useState(0),[q,search]=useState(''),[modal,show]=useState(null),[msg,tell]=useState(''),[err,error]=useState(''),[busy,lock]=useState(false),[menu,open]=useState(false),[filter,select]=useState('All'),[draft,edit]=useState({}),[tab,change]=useState('Visit'),[chart,mark]=useState({}),[tooth,focus]=useState(11),[slot,dateSet]=useState(''),[doctor,assign]=useState(''),[start,from]=useState(''),[end,to]=useState('')
+
  function route(i){change('Visit');edit({});assign('');dateSet(today());mark({});go(i);search('');select('All');open(false);show(null);error('');window.scrollTo(0,0);window.history.replaceState(null,'',i===9?'#booking':i===3?'#billing':location.pathname)}
  useEffect(()=>{const d=today();pick(d);from(d.slice(0,7)+'-01');to(d);if(location.hash==='#billing')go(3);if(location.hash==='#dues'){go(3);select('Due now')}if(location.hash==='#whatsapp'){edit({test:true,date:shift(d,1),time:'11:00'});show('wa');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#booking'){go(9);dateSet(d)}
  api('load').then(async r=>{if(!r.rev){r.data=demo(d);try{r.rev=(await api('save',r)).rev}catch(e){r=await api('load');if(!r.rev)throw e}}const names={'Dr. Kaur':'Dr. Malika','Dr. Mehta':'Dr. Ravi Kant'}

@@ -19,3 +19,9 @@ The ready-to-serve site is in `docs/`. In GitHub Pages select the main branch an
 Demo data is stored in sessionStorage for the current tab. It can be reset from Settings. There is no shared database, real appointment sync, authenticated staff portal, or automatic WhatsApp delivery in this demonstration. Never enter real patient data or use the sample documents for clinical purposes.
 
 Branding and clinic photographs belong to their respective owners.
+
+## Invoice and reminder demo
+
+Open `#billing` for the invoice list or `#dues` for due balances. Enter the fee, cumulative amount received and due date, then save before printing or sharing the A4 invoice. Marking the balance paid removes it from the reminder queue. Run `node test-billing.mjs` to check the billing rules.
+
+WhatsApp drafts use the active WhatsApp account. Verify the sending number before opening a chat. Use Share PDF to select the recipient on supported devices or attach the download manually. The app does not verify the sender, deliver unattended reminders, or send real invoices.

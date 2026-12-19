@@ -1,16 +1,19 @@
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib'
 import {timingSafeEqual,createHmac} from 'node:crypto'
-const env=process.env
+import process from 'node:process'
+import {Buffer} from 'node:buffer'
+export const env=typeof Deno==='undefined'?process.env:{...Deno.env.toObject()}
 export const sender='919991627080'
 export const equal=(x,y)=>!!x&&!!y&&Buffer.byteLength(x)===Buffer.byteLength(y)&&timingSafeEqual(Buffer.from(x),Buffer.from(y))
 export function validSignature(bytes,signature){
  return !!env.META_APP_SECRET&&equal(signature,'sha256='+createHmac('sha256',env.META_APP_SECRET).update(bytes).digest('hex'))
 }
-export const ready=()=>env.CLINIC_ENABLED==='true'&&['SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_PUBLISHABLE_KEY','STAFF_USER_IDS','CRON_SECRET','TURNSTILE_SECRET','TURNSTILE_SITE_KEY','CLINIC_ORIGIN'].every(k=>!!env[k])
+export const ready=()=>env.CLINIC_ENABLED==='true'&&(env.CITY_EDGE==='yes'||(env.STAFF_USER_IDS&&env.CRON_SECRET?.length>=32)||false)&&['SUPABASE_URL','SUPABASE_SECRET_KEY','SUPABASE_PUBLISHABLE_KEY','TURNSTILE_SECRET','TURNSTILE_SITE_KEY','CLINIC_ORIGIN'].every(k=>!!env[k])
 export const messaging=()=>env.WA_ENABLED==='true'&&['WA_PHONE_ID','WA_TOKEN','WA_VERSION','META_APP_SECRET','WA_VERIFY_TOKEN'].every(k=>!!env[k])
 export function fail(status,message){throw Object.assign(new Error(message),{status})}
-export async function rpc(op,p={}){
- const res=await fetch(env.SUPABASE_URL+'/rest/v1/rpc/city_action',{method:'POST',headers:{apikey:env.SUPABASE_SECRET_KEY,'Content-Type':'application/json'},body:JSON.stringify({op,p}),signal:AbortSignal.timeout(7000)})
+export const rpc=(op,p={})=>privileged('city_action',{op,p})
+export async function privileged(name,body){
+ const res=await fetch(env.SUPABASE_URL+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:env.SUPABASE_SECRET_KEY,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(7000)})
  if(!res.ok){
   const e=await res.json().catch(()=>({}))
   if(e.code==='23505')fail(409,'This slot was just booked. Choose another time.')
@@ -25,7 +28,7 @@ export async function staff(token){
  const r=await fetch(env.SUPABASE_URL+'/auth/v1/user',{headers:{apikey:env.SUPABASE_PUBLISHABLE_KEY,Authorization:token},signal:AbortSignal.timeout(6000)})
  if(!r.ok)fail(401,'Sign in again.')
  const user=await r.json()
- if(!user.id||!user.email_confirmed_at||!env.STAFF_USER_IDS.split(',').map(s=>s.trim()).includes(user.id))fail(403,'This account does not have clinic access.')
+ if(!user.id||!user.email_confirmed_at||!(env.CITY_EDGE==='yes'?await privileged('city_staff',{uid:user.id}):env.STAFF_USER_IDS.split(',').map(s=>s.trim()).includes(user.id)))fail(403,'This account does not have clinic access.')
  return user.id
 }
 export const localDate=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date(d))

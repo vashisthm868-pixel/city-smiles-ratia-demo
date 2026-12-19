@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {writeFileSync} from 'node:fs'
 import {createHmac} from 'node:crypto'
 import {dispatch,validSignature,template,sender,pdf} from '../server/clinic.mjs'
-import handler from '../api/clinic.mjs'
+import handler from '../server/desk.mjs'
 import {PDFDocument} from 'pdf-lib'
 const env=process.env
 env.CLINIC_ENABLED='false'

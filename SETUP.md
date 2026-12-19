@@ -4,20 +4,16 @@ The public demo at / uses fictional browser data. It cannot write to the live da
 
 ## 1. Dedicated Supabase project
 
-Use a clinic-owned project. Run [clinic.sql](supabase/clinic.sql) once as database owner. It creates a private schema with row-level security, unique occupied slots, a change log and a transactional message queue. Anonymous and authenticated clients cannot execute the server RPC directly. Disable public account creation. Invite each staff member in Supabase Auth, confirm their email and set a password. Add only their Auth user UUIDs to the staff allowlist. Remove departing users from the allowlist and revoke their sessions. This version gives all allowlisted staff the same desk privileges. Verify backups, data retention, clinic privacy notice, incident procedures and access before real patients.
+Use a clinic-owned project. The Mumbai database already has [clinic.sql](supabase/clinic.sql) and [access.sql](supabase/access.sql). Do not re-run these migrations. It creates a private schema with row-level security, unique occupied slots, a change log and a transactional message queue. Anonymous and authenticated clients cannot execute the server RPC directly. Disable public account creation. Invite each staff member in Supabase Auth, confirm their email and set a password. Only clinic-approved, verified email addresses in the private city_smiles.staff_access table can sign in. The first address is reserved. No invitation was sent. Remove departing users from the allowlist and revoke their sessions. This version gives all allowlisted staff the same desk privileges. Verify backups, data retention, clinic privacy notice, incident procedures and access before real patients.
 
-## 2. Production settings in Vercel
+## 2. Supabase function secrets
 
-Use only the production project city-smiles-ratia-demo on the city-smile team. Keep all values in Vercel environment variables, never in GitHub or chat. Configure one canonical origin. The second Vercel project should stay disabled.
+The city-clinic Edge Function is the server. Vercel forwards /api/clinic and /api/whatsapp to the function. Supabase provides its database keys at runtime. Staff access lives in the database. The worker credential was generated in Vault. Only the production domain city-smiles-ratia-demo.vercel.app is allowed for patient and staff traffic. Never paste secrets in GitHub or chat.
+
+Set the following under Supabase > Edge Functions > Secrets. Keep disabled during setup.
 
 | Setting | Value |
 |---|---|
-| CLINIC_ORIGIN | https://city-smiles-ratia-demo.vercel.app with no trailing slash |
-| SUPABASE_URL | Dedicated project URL with no trailing slash |
-| SUPABASE_PUBLISHABLE_KEY | Supabase publishable key |
-| SUPABASE_SECRET_KEY | Server-only Supabase secret key with service-role privileges |
-| STAFF_USER_IDS | Comma-separated approved staff user UUIDs |
-| CRON_SECRET | Random secret of at least 32 characters, also in Supabase Vault |
 | TURNSTILE_SITE_KEY and TURNSTILE_SECRET | Cloudflare Turnstile widget for the canonical hostname |
 | CLINIC_ENABLED | Keep false until database and staff setup are complete. Set true for controlled testing. |
 | WA_ENABLED | Keep false until the sender, templates and webhook are ready. Enabling can release queued messages. |
@@ -29,7 +25,7 @@ Use only the production project city-smiles-ratia-demo on the city-smile team. K
 | WA_VERIFY_TOKEN | Random webhook validation string |
 | STAFF_ALERT_PHONE | Optional separate opted-in Indian staff WhatsApp number, country code and digits only. Must differ from sender. |
 
-Redeploy after environment changes. Enable rate limits on public requests and login through the hosting firewall. Test with fictional bookings and consenting test numbers in an isolated project. Never enable WhatsApp with an unreviewed test queue. Clear test data using a fresh production project before go-live.
+Verify the clinic endpoint after updating secrets. Enable rate limits on public requests and login through the hosting firewall. Test with fictional bookings and consenting test numbers in an isolated project. Never enable WhatsApp with an unreviewed test queue. Clear test data using a fresh production project before go-live.
 
 ## 3. WhatsApp Business Platform
 
@@ -52,7 +48,7 @@ Set the Meta callback to https://city-smiles-ratia-demo.vercel.app/api/whatsapp 
 
 ## 4. Schedule and validate
 
-Enable pg_cron and pg_net in Supabase. Store city_smiles_origin and city_smiles_cron_secret in Vault matching CLINIC_ORIGIN and CRON_SECRET. Run [schedule.sql](supabase/schedule.sql) as project owner. The worker checks for queued jobs each minute. Confirm its health and review failed runs before launch. Requests and changes also attempt one immediate dispatch. Appointments confirmed more than a day ahead get a reminder 24 hours before the slot. Unpaid bills trigger an updated PDF on save, plus reminders at 10 AM India time on the due date and three days later if those times are still ahead. The queue checks for payment or withdrawal of consent before sending. Staff record cumulative payments manually. No bank or UPI reconciliation is configured.
+Cron, pg_net and the worker secret in Vault are provisioned. [schedule.sql](supabase/schedule.sql) defines the recurring job. The worker checks for queued jobs each minute. Confirm its health and review failed runs before launch. Requests and changes also attempt one immediate dispatch. Appointments confirmed more than a day ahead get a reminder 24 hours before the slot. Unpaid bills trigger an updated PDF on save, plus reminders at 10 AM India time on the due date and three days later if those times are still ahead. The queue checks for payment or withdrawal of consent before sending. Staff record cumulative payments manually. No bank or UPI reconciliation is configured.
 
 Run npm ci, npm test and npm run build locally. Test website, Google and staff bookings, duplicate slots, rescheduling, STOP, billing, partial and full payment, delivery receipts, wrong sender refusal and staff access from another device. Confirm physical PDF printing and delivery on a test handset. PDF is a payment summary, not a GST tax invoice.
 
@@ -62,3 +58,7 @@ Run npm ci, npm test and npm run build locally. Test website, Google and staff b
 - Google Business Profile booking link should use https://city-smiles-ratia-demo.vercel.app/appointment.html?source=google
 - Staff sign in at https://city-smiles-ratia-demo.vercel.app/staff.html
 - Remove the old parallel booking flow when the clinic approves cutover. Never use the public sample dashboard as a staff login.
+
+## Edge deployment
+
+Deploy supabase/edge.mjs as index.mjs with server/desk.mjs, server/webhook.mjs and server/clinic.mjs in a server subfolder. Resolve pdf-lib with npm:pdf-lib@1.17.1 for Deno. This function verifies staff bearer tokens itself, authenticates the worker against Vault and checks the webhook signature. The gateway JWT check is off for public slots, booking and Meta callback verification. Keep separate copies in sync on server changes.

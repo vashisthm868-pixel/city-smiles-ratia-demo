@@ -72,6 +72,9 @@ function InvoicePrint({a}){
  useEffect(()=>{setImg(invoiceCanvas(a).toDataURL('image/png'))},[a])
  return <div className="print sheet">{img&&<img src={img} alt="A4 invoice"/>}</div>
 }
+// The test sender is a local reminder only. WhatsApp controls account selection.
+const senderLink=/^#sender=([6-9]\d{9})$/.exec(location.hash)
+const expectedSender=senderLink?'+91 '+senderLink[1].slice(0,5)+' '+senderLink[1].slice(5):clinicPhone
 function WhatsAppDemo({visit,billMode}){
  const [verified,verify]=useState(false)
  const bill=!!billMode
@@ -84,12 +87,13 @@ function WhatsAppDemo({visit,billMode}){
  const text=bill?billingText(visit,kind==='Payment reminder'):'City Smiles Dental Clinic, Ratia · DEMO\n'+(kind==='Confirmation'?'Your sample appointment is confirmed for ':'A reminder about your sample appointment on ')+when+'.\nThis is a test only. No actual appointment has been booked.'
  const url='https://wa.me/91'+mobile+'?text='+encodeURIComponent(text)
  return <div className="wa">
- <p>{bill?"Check the sample invoice before sharing.":visit.test?'Try the message using a sample appointment.':'Appointment confirmed in this demo.'} Use your own WhatsApp number for testing.</p>
+ <p>{bill?"Check the sample invoice before sharing.":visit.test?'Try the message using a sample appointment.':'Appointment confirmed in this demo.'}</p>
+ <div className="message"><b>Send from · {expectedSender}</b><br/>Use this account in WhatsApp on your phone or <a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">link WhatsApp Web</a>. {senderLink?'This test setting ends on refresh.':''}</div>
  <div className="actions">{(bill?(needsReminder(visit,today())?['Invoice','Payment reminder']:['Invoice']):['Confirmation','Reminder']).map(k=><button key={k} className={kind===k?'on':'outline'} onClick={()=>{setKind(k);copy(false)}}>{k}</button>)}</div>
- <label>WhatsApp number · India (+91)<input type="tel" autoComplete="off" placeholder="10-digit mobile number" value={number} maxLength={20} onChange={e=>setNumber(e.target.value)}/></label>
+ <label>Send to · Recipient number (+91)<input type="tel" autoComplete="off" placeholder="10-digit mobile number" value={number} maxLength={20} onChange={e=>{setNumber(e.target.value);verify(false)}}/></label>
  {number&&!valid(mobile)&&<small className="err">Enter a valid Indian mobile number.</small>}
  <div className="message">{text}</div>
- <label className="sender"><input type="checkbox" checked={verified} onChange={e=>verify(e.target.checked)}/>I’ve checked that WhatsApp is signed in as {clinicPhone}.</label>
+ <label className="sender"><input type="checkbox" checked={verified} onChange={e=>verify(e.target.checked)}/>I’ve checked that WhatsApp is signed in as {expectedSender}.</label>
  <small>WhatsApp uses the active account. The browser cannot verify or change it.</small>
  <div className="actions">{valid(mobile)&&verified?<a className="primary" href={url} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>:<button disabled className="primary">Open WhatsApp</button>}
  <button className="outline" onClick={async()=>{try{await navigator.clipboard.writeText(text);copy(true)}catch{window.prompt('Copy this message',text)}}}>{copied?'Copied':'Copy message'}</button></div>
@@ -111,7 +115,7 @@ function App(){
  },[state,businessDay])
 
  function route(i){change('Visit');edit({});assign('');dateSet(today());mark({});go(i);search('');select('All');open(false);show(null);error('');window.scrollTo(0,0);window.history.replaceState(null,'',i===9?'#booking':i===3?'#billing':location.pathname)}
- useEffect(()=>{const d=today();pick(d);from(d.slice(0,7)+'-01');to(d);if(location.hash==='#billing')go(3);if(location.hash==='#dues'){go(3);select('Due now')}const testChat=/^#whatsapp(?:=([6-9]\d{9}))?$/.exec(location.hash);if(testChat){edit({test:true,phone:testChat[1]||'',date:shift(d,1),time:'11:00'});show('wa');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#booking'){go(9);dateSet(d)}
+ useEffect(()=>{const d=today();pick(d);from(d.slice(0,7)+'-01');to(d);if(location.hash==='#billing')go(3);if(location.hash==='#dues'){go(3);select('Due now')}if(senderLink||/^#whatsapp(?:=[6-9]\d{9})?$/.test(location.hash)){edit({test:true,phone:'',date:shift(d,1),time:'11:00'});show('wa');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#booking'){go(9);dateSet(d)}
  api('load').then(async r=>{if(!r.rev){r.data=demo(d);try{r.rev=(await api('save',r)).rev}catch(e){r=await api('load');if(!r.rev)throw e}}const names={'Dr. Kaur':'Dr. Malika','Dr. Mehta':'Dr. Ravi Kant'}
  r.data=r.data.map(a=>a.kind==='Team'&&Object.hasOwn(names,a.name)?{...a,name:names[a.name]}:Object.hasOwn(names,a.doctor)?{...a,doctor:names[a.doctor]}:a)
  set(r)}).catch(e=>error(e.message))

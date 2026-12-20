@@ -22,5 +22,46 @@ async function openDemo(credentials){
   }catch(err){message.textContent=err.message}
   finally{button.disabled=false}
 }
-form.onsubmit=e=>{e.preventDefault();openDemo(Object.fromEntries(new FormData(form)))}
+const emailField=form.elements.email
+const codeField=form.elements.code
+function readAccess(text){
+  const email=text.match(/^\s*Email[ \t]+([^\s@]+@[^\s@]+)\s*$/mi)?.[1]
+  const code=text.match(/^\s*Access code[ \t]+([\w-]{24})\s*$/mi)?.[1]
+  return email&&code?{email,code}:null
+}
+function fill(data){
+  emailField.value=data.email
+  codeField.value=data.code
+  message.textContent=''
+  button.focus()
+}
+form.querySelector('#file').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  try{
+    const data=file.size<=4096&&readAccess(await file.text())
+    if(!data)throw Error()
+    fill(data)
+  }catch{message.textContent='Choose the original City-Smiles-Demo-Access.txt file.'}
+  finally{e.target.value=''}
+}
+for(const field of [emailField,codeField]){
+  field.onpaste=e=>{
+    const text=e.clipboardData.getData('text')
+    const data=readAccess(text)
+    if(data){e.preventDefault();fill(data);return}
+    const clean=text.trim().replace(field===emailField?/^email\s+/i:/^access code\s+/i,'').trim()
+    if(clean!==text){e.preventDefault();field.value=clean}
+  }
+}
+form.onsubmit=e=>{
+  e.preventDefault()
+  const code=codeField.value.replace(/[\s\u200b\ufeff]/g,'')
+  if(!/^[\w-]{24}$/.test(code)){
+    message.textContent='The code needs 24 characters. Choose your access file to fill both fields.'
+    return
+  }
+  message.textContent=''
+  openDemo({email:emailField.value.trim(),code})
+}
 if(!location.search)openDemo()

@@ -13,18 +13,25 @@ await db.exec(`create role anon;create role authenticated;create role service_ro
 await db.exec(sql('clinic'))
 await db.exec(sql('access').split('create extension')[0])
 await db.exec(sql('practice'))
+await db.exec(sql('sync').split('alter publication')[0])
+const version=async()=> (await db.query('select * from public.city_clock')).rows[0]?.version
 const act=async(op,p={})=>(await db.query('select public.city_desk($1,$2) as v',[op,JSON.stringify(p)])).rows[0].v
 const role=async value=>db.exec("reset role; update city_smiles.staff_access set staff_role='"+value+"';set role authenticated")
 await db.exec("set role anon")
 await assert.rejects(act('me'),/permission denied/)
+await assert.rejects(version(),/permission denied/)
 await db.exec("set role authenticated")
 await assert.rejects(act('me'),/Second factor/)
+assert.equal(await version(),undefined)
 await db.exec("set test.aal='aal2'")
 await assert.rejects(act('me'),/Staff access/)
 await db.exec("reset role;insert into city_smiles.staff_access(email,staff_role,account,display_name,registration) values ('staff@demo.invalid','owner',auth.uid(),'Test','DEMO');set role authenticated")
 assert.equal((await act('me')).role,'owner')
 const p={name:'Patient A',phone:'919000000000',dob:'2000-01-01'}
+const before=await version()
+await assert.rejects(db.exec('update public.city_clock set version=9'),/permission denied/)
 const {id:pid}=await act('register',p)
+assert.ok(await version()>before)
 await act('register',{...p,pid,name:'Patient B'})
 assert.equal((await act('search',{q:'Patient'})).length,2)
 const get=()=>act('patient',{pid})
@@ -86,6 +93,7 @@ await act('close_task',{pid,task:tasks[0].task})
 assert.equal((await act('tasks')).length,0)
 await db.exec('reset role;update city_smiles.staff_access set enabled=false;set role authenticated')
 await assert.rejects(get(),/Staff access/)
+assert.equal(await version(),undefined)
 await db.exec("reset role")
 await db.exec('delete from auth.sessions;set role authenticated')
 await assert.rejects(get(),/Session expired/)
@@ -101,3 +109,26 @@ assert.equal((await restored.query("select enabled from city_smiles.staff_access
 await restored.close()
 console.log('Reopened synthetic database and checked balances, records, documents and revoked access')
 console.log('Practice access, patients, records, stock and ledger checks passed')
+const drill=new PGlite({loadDataDir:backup})
+await drill.exec(`create temp table restore_manifest(m jsonb);
+insert into restore_manifest values('{}');
+create temp table restore_pages(rel text,part int,body jsonb,primary key(rel,part));
+do $$ declare t text; begin
+ for t in select tablename from pg_tables where schemaname='city_smiles' loop
+ execute format('insert into restore_pages select $1,0,coalesce(jsonb_agg(x),''[]''::jsonb) from city_smiles.%I x',t) using t;
+ update restore_manifest set m=m||jsonb_build_object(t,jsonb_build_array((select jsonb_array_length(body) from restore_pages where rel=t),100));
+ end loop;
+end $$;`)
+const recover=readFileSync('ops/restore.sql','utf8')
+await assert.rejects(drill.exec(recover),/Nonempty target/)
+await drill.exec(`truncate city_smiles.staff_access,city_smiles.patients,city_smiles.visits,city_smiles.suppressed,city_smiles.changes,city_smiles.queue,city_smiles.entries,city_smiles.documents,city_smiles.money,city_smiles.stock,city_smiles.audit,city_smiles.closed_tasks restart identity;`)
+await drill.exec(recover)
+const val=async q=>(await drill.query('select '+q+' as v')).rows[0].v
+assert.equal(await val('(select paid from city_smiles.visits)'),4400)
+assert.equal(await val("(select encode(bytes,'base64') from city_smiles.documents)"),data)
+assert.equal(await val('exists(select from city_smiles.staff_access where enabled or account is not null)'),false)
+assert.equal(await val("exists(select from city_smiles.queue where state in ('waiting','sending'))"),false)
+await drill.exec("insert into city_smiles.patients(name,phone) select 'Dummy '||n,'919000000000' from generate_series(1,5000) n")
+assert.equal(await val('(select count(*)::int from city_smiles.patients)'),5002)
+await drill.close()
+console.log('JSON recovery drill and 5,000 additional synthetic charts passed')

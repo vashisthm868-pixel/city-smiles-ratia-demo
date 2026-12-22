@@ -1,3 +1,4 @@
+import {watchDesk} from './sync.js'
 import {useState as state,useEffect as effect,useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {createClient} from '@supabase/supabase-js'
@@ -10,11 +11,11 @@ const stamp=d=>date(d)+' · '+time(d)
 const money=n=>'₹'+Number(n).toLocaleString('en-IN')
 const phone=p=>'+91 '+p.slice(2)
 const dentists=['Dr. Malika','Dr. Ravi Kant'],methods=['Cash','UPI','Card','Bank']
-const supa=demo?null:createClient('https://zlcgdrcqcepazepeoywa.supabase.co','sb_publishable_KKimIzNzxWZX_RimRDXJ2Q_EV_T7KON',{auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:false}})
+const supa=demo?null:createClient('https://zlcgdrcqcepazepeoywa.supabase.co','sb_publishable_KKimIzNzxWZX_RimRDXJ2Q_EV_T7KON',{auth:{persistSession:false,detectSessionInUrl:false,autoRefreshToken:true}})
 const call=demo?training(date()):async(op,p={})=>{
  const {data,error}=await supa.rpc('city_desk',{op,p})
  if(error){
-  if(error.code==='PGRST303'||error.code==='PGRST301')location.reload()
+  if(error.code==='PGRST303'||error.code==='PGRST301'||['Staff access required','Session expired','Second factor required'].includes(error.message))location.reload()
   throw Error(error.code==='P0001'?error.message:error.code==='23505'?'Duplicate payment or occupied time. Refresh before retrying.':error.code==='23514'?'Check the amounts, dates and required fields.':'Request unsuccessful. Check your session and connection before retrying.')
  }
  return data
@@ -114,7 +115,7 @@ function Patient({a,ctx}){
  <h2>Consent log</h2><p>Upload the signed copy above. This log records the decision.</p>
  <Form title="Record decision" save={d=>add('consent',d)}><Field name="signer" label="Patient or guardian"/><Field name="decision" label="Decision" opts={['Agreed','Declined','Withdrawn']}/><Field type="area" label="Procedure, form version and document reference" name="text" wide/></Form></>}
  {tab==='Lab'&&<><h2>Lab order</h2><Form title="Save order update" save={d=>add('lab',d)}><Field name="order" label="Order reference"/><Field name="title" label="Laboratory and work"/><Field name="due" type="date" label="Return date"/><Field name="stage" label="Status" opts={['Sent','Received','Remake','Delivered']}/></Form></>}
- {tab==='Visits'&&<><Booking save={d=>save('create',d)}/>{a.visits.map(v=><Visit key={v.id} v={v} a={a} ctx={ctx}/>)}<h2>Payment history</h2>{a.payments.map((m,i)=><p key={i}>{stamp(m.created_at)} · {m.method} · {money(m.amount)} · {m.memo}</p>)}</>}
+ {tab==='Visits'&&<><Booking save={d=>save('create',d)}/>{a.visits.map(v=><Visit key={v.id+":"+v.revision} v={v} a={a} ctx={ctx}/>)}<h2>Payment history</h2>{a.payments.map((m,i)=><p key={i}>{stamp(m.created_at)} · {m.method} · {money(m.amount)} · {m.memo}</p>)}</>}
  </section>
  {entries.length>0&&<h2>Record history</h2>}{entries.map(e=><section key={e.id}><small>{stamp(e.created_at)} · {e.author} · {e.kind}</small>
  {Object.entries(e.body).filter(([k,v])=>v&&!['patient','chart_no','dob'].includes(k)).map(([k,v])=><p key={k}><b>{k}</b> · {typeof v==='object'?Object.entries(v).map(x=>x.join(' ')).join(', '):v}</p>)}
@@ -221,33 +222,66 @@ function Tasks({rows,ctx}){
 }
 function Desk({me}){
  const [page,go]=state('search'),[params,set]=state({}),[rows,load]=state(null),[tab,setTab]=state('Overview')
- const [err,error]=state(''),[notice,tell]=state(''),[doc,print]=state(null),[tick,refresh]=state(0)
+ const [err,error]=state(''),[notice,tell]=state(''),[doc,print]=state(null),[tick,refresh]=state(0),[pulse,bump]=state(0)
  const seq=useRef(0)
+ const dirty=useRef(false),writing=useRef(false),deferred=useRef(false),onSignal=useRef(null)
+ const [sync,status]=state('Connecting…'),[stale,flag]=state(false),[backup,health]=state(null)
+ const clear=()=>{dirty.current=false;deferred.current=false;flag(false)}
+ const mark=()=>{dirty.current=true}
+ const safeMove=()=>!dirty.current||confirm('Discard unsaved changes and reload?')
+ onSignal.current=()=>{
+  if(writing.current){deferred.current=true;return}
+  if(dirty.current||doc){flag(true);return}
+  if(page==='register')return
+  bump(n=>n+1)
+ }
+ effect(()=>{
+  if(demo)return
+  return watchDesk(supa,{changed:()=>onSignal.current(),status,lock:()=>location.reload()})
+ },[])
+ effect(()=>{
+  if(demo||me.role!=='owner')return
+  let live=true
+  async function check(){
+   const r=await supa.rpc('city_health')
+   if(live)health(r.data||{status:'unavailable'})
+  }
+  check();const h=setInterval(check,600000)
+  return ()=>{live=false;clearInterval(h)}
+ },[])
  const owner=me.role==='owner',clinical=me.role!=='reception'
  const options=menus.filter(([id])=>!(['report','team','audit'].includes(id)&&!owner)&&!(id==='labs'&&!clinical))
- const move=(op,p={})=>{seq.current++;load(null);error('');tell('');go(op);set(p)}
- const open=(id,t='Overview')=>{setTab(t);move('patient',{pid:id})}
+ const move=(op,p={})=>{if(!safeMove())return;clear();seq.current++;load(null);error('');tell('');go(op);set({...p})}
+ const open=(id,t='Overview')=>{if(!safeMove())return;clear();setTab(t);move('patient',{pid:id})}
  const start=op=>move(op,op==='list'?{date:date(),view:'schedule'}:op==='report'?{start:date().slice(0,7)+'-01',end:date()}: {})
  const run=async(op,p)=>{
   const here=seq.current
-  const r=await call(op,p)
+  if(writing.current)throw Error('A save is already in progress.')
+  if(!demo&&!navigator.onLine)throw Error('Offline. Keep this form open until reconnected.')
+  writing.current=true
+  let r
+  try{r=await call(op,p)}finally{writing.current=false;if(deferred.current)flag(true)}
   if(here!==seq.current)return
+  clear()
   if(op==='register')open(r.id)
   else{load(null);refresh(n=>n+1)}
   tell('Saved successfully')
  }
- const ctx={me,open,run,tab,setTab,print}
+ const ctx={me,open,run,tab,setTab:t=>{if(safeMove()){clear();setTab(t);refresh(n=>n+1)}},print}
  effect(()=>{
   let active=true
   seq.current++
   if(page==='register'){load([]);return}
-  call(page,params).then(r=>{if(active)load(r)}).catch(e=>{if(active)error(e.message)})
+  call(page,params).then(r=>{if(active){
+   if(dirty.current){flag(true);return}
+   error('');load(r)
+  }}).catch(e=>{if(active){if(dirty.current)flag(true);else error(e.message)}})
   return ()=>{active=false}
- },[page,params,tick])
+ },[page,params,tick,pulse])
  effect(()=>{
   if(demo)return
   let timer
-  const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>location.reload(),900000)}
+  const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>{document.querySelector('#root').hidden=true;supa.auth.signOut({scope:'local'}).finally(()=>location.reload())},900000)}
   reset();window.addEventListener('pointerdown',reset);window.addEventListener('keydown',reset)
   const back=e=>{if(e.persisted)location.reload()}
   window.addEventListener('pageshow',back)
@@ -269,7 +303,11 @@ function Desk({me}){
  },[])
  return <><header><Brand/><div className="line"><span>{me.name} · {me.role}</span><button onClick={async()=>{try{await supa?.auth.signOut({scope:'local'})}finally{location.replace('./staff.html')}}}><LogOut/>{demo?'Exit training':'Sign out'}</button></div></header>
  <div className="layout"><aside>{options.map(([id,name,Icon])=><button key={id} className={(page==='patient'||page==='register'?'search':page)===id?'selected':''} onClick={()=>start(id)}><Icon/>{name}</button>)}</aside>
- <main><div className="line"><small>{demo?'TRAINING · Sample data only · Resets on reload':'City Smiles · India time'} · WhatsApp paused</small>
+ <main onInput={e=>{if(e.target.closest('form')&&!(page==='search'||page==='audit'||e.target.name==='start'||e.target.name==='end'))mark()}} onClickCapture={e=>{if(e.target.closest('.arch + h3 + .bar button'))mark()}}>
+ {!demo&&<div className="line"><b role="status">{sync}</b>
+ {backup&&<small className={!backup.last||Date.now()-Date.parse(backup.last)>108000000||backup.status==='failed'?'warn':''}>Backup · {backup.last?stamp(backup.last)+' IST':'Not verified'} · {backup.status}</small>}</div>}
+ {stale&&<p className="warn" role="status">New data available. Your draft is preserved. Check changes before saving. <button onClick={()=>move(page,params)}>Reload latest</button></p>}
+ <div className="line"><small>{demo?'TRAINING · Sample data only · Resets on reload':'City Smiles · India time'} · WhatsApp paused</small>
  {page!=='register'&&<button onClick={()=>move(page,params)}>Refresh</button>}</div>
  {!demo&&window.Notification&&<button onClick={async()=>{try{if(await Notification.requestPermission()==='granted'){await navigator.serviceWorker.register('./sw.js');tell('Alerts active while this staff page is open.')}else tell('Notifications are disabled.')}catch{tell('Notifications unavailable on this browser.')}}}>Enable booking alerts</button>}
  {pending>0&&<button onClick={()=>move('list',{view:'requests',date:date()})}>{pending} appointment requests</button>}
@@ -279,10 +317,10 @@ function Desk({me}){
  {page==='register'&&<section><PersonForm save={d=>run('register',d)}/></section>}
  {page==='search'&&<section><div className="line"><Form title="Search" save={set}><Field label="Name, phone or chart number" name="q" value={params.q} optional/></Form><button onClick={()=>start('register')}><Plus/>New patient</button></div>
  <small>Showing up to 60 matches</small>{rows.map(a=><button className="person" key={a.id} onClick={()=>open(a.id)}><span className="avatar">{a.name[0]}</span><span>{a.name}<small>CS-{a.chart_no} · {a.dob||'DOB unknown'}</small></span><span>{phone(a.phone)}</span><ChevronRight/></button>)}</section>}
- {page==='patient'&&<Patient key={rows.id} a={rows} ctx={ctx}/>}
+ {page==='patient'&&<Patient key={rows.id+":"+rows.rev} a={rows} ctx={ctx}/>}
  {page==='list'&&<><div className="bar tabs">{Object.entries({schedule:'Schedule',requests:'Requests',due:'Unpaid',follow:'Follow-ups',missed:'Past open visits',review:'Delivery issues'}).map(([k,t])=><button className={params.view===k?'selected':''} key={k} onClick={()=>move('list',{...params,view:k})}>{t}</button>)}</div><section>
  {params.view==='schedule'&&<input aria-label="Schedule date" type="date" value={params.date} onChange={e=>{if(e.target.value)move('list',{...params,date:e.target.value})}}/>}
- <p>Book a new visit from a patient’s record.</p>{rows.map(v=><Visit key={v.id} v={v} ctx={ctx}/>)}{rows.length===250&&<p>First 250 matches shown.</p>}</section></>}
+ <p>Book a new visit from a patient’s record.</p>{rows.map(v=><Visit key={v.id+":"+v.revision} v={v} ctx={ctx}/>)}{rows.length===250&&<p>First 250 matches shown.</p>}</section></>}
  {page==='tasks'&&<Tasks rows={rows} ctx={ctx}/>}{page==='report'&&<Reports rows={rows} ctx={ctx} params={params} set={set}/>}
  {page==='stock'&&<section><Form title="Add item" save={d=>run('adjust',{...d,qty:+d.qty,minimum:+d.minimum})}><Field label="Supply" name="item"/><Field label="Quantity" type="number" name="qty" min="0"/><Field label="Low stock threshold" type="number" name="minimum" min="0"/></Form>
  {rows.map(x=><article key={x.id}><div className="line"><h3>{x.item} · {x.qty}</h3>{x.qty<=x.minimum&&<b className="warn">Low stock</b>}</div>

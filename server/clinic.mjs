@@ -61,7 +61,9 @@ export async function pdf(v){
 }
 export function template(job,media){
  const v=job.visit,k=job.kind
- const args=['invoice','receipt','due','overdue'].includes(k)?[ref(v),cash(v.fee),cash(v.paid),cash(v.fee-v.paid),pretty(v.due)]:[pretty(v.slot),hour(v.slot)+' IST']
+ const billing=['invoice','receipt','due','overdue'].includes(k)
+ if(billing&&!media)throw Error('Invoice attachment required')
+ const args=k==='followup'?[pretty(v.follow_date)]:billing?[ref(v),cash(v.fee),cash(v.paid),cash(v.fee-v.paid),pretty(v.due)]:[pretty(v.slot),hour(v.slot)+' IST']
  const components=[{type:'body',parameters:args.map(text=>({type:'text',text}))}]
  if(media)components.unshift({type:'header',parameters:[{type:'document',document:{id:media,filename:ref(v)+'-'+v.bill_rev+'.pdf'}}]})
  return {messaging_product:'whatsapp',to:k==='staff_alert'?env.STAFF_ALERT_PHONE:v.phone,type:'template',template:{name:'city_smiles_'+k,language:{code:env.WA_LANGUAGE||'en_US'},components}}

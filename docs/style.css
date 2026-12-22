@@ -9,3 +9,11 @@ body{--green:#2d4a3e;background:#f6f8f5;color:#1c322b}.stats section:first-child
 .notice{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;background:#e3f2e9;color:#244f40;font-size:14px;padding:9px 12px;text-align:center}.notice button{padding:4px 8px;border:1px solid #a2bcac;font-weight:bold}.demo{display:block}#root:has(.print) .print{white-space:pre-wrap}@media print{#root:has(.print) main,.notice{display:none!important}}
 .wa label{display:grid;gap:8px;font-size:14px;font-weight:600;margin-top:18px}.wa input{width:100%;padding:12px;border:1px solid #b4cabe;border-radius:10px;font-size:16px}.wa .message{white-space:pre-wrap;line-height:1.55;background:#e4f6e8;padding:16px 18px;border-radius:15px 15px 2px 15px;margin:18px 0}.wa a.primary{display:inline-block;color:white;text-decoration:none;border-radius:10px;font-size:15px;background:#087653}.wa p{margin:14px 0}.wa .actions{flex-wrap:wrap}
 .wa .sender{display:flex;align-items:center;gap:10px;line-height:1.5}.wa .sender input{width:18px;height:18px;flex-shrink:0;accent-color:var(--green)}.wa small{margin:10px 0}.billActions{border-top:1px solid var(--border);padding-top:16px}.billActions .actions,.billActions small{margin-top:12px}.billActions b{font-size:14px;color:var(--green)}.dueBanner{padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.dueBanner small{margin-top:5px}.filter{width:108px}.sheet img{width:100%;height:auto;max-height:98vh;object-fit:contain;display:block}@media print{@page{size:A4;margin:0}body:has(.sheet) .sheet img{width:209mm;height:296mm}body:has(.print:not(.sheet)) .print{padding:15mm}}
+
+.reminders .actions{display:flex;flex-wrap:wrap;gap:8px}
+.reminders p{line-height:1.55;white-space:pre-line;color:#42574e}
+.reminderRow{padding:15px 0;border-top:1px solid #dde6df}
+.reminderRow summary{cursor:pointer;color:#244b3c;line-height:1.45}
+.reminderRow summary small{display:block;margin:5px 0 0 18px;font-size:14px}
+.reminderRow[open]{background:#f5faf6;padding:14px;border-radius:12px}
+.reminderRow .billActions{margin:12px 0}

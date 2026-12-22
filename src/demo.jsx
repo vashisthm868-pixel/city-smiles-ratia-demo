@@ -43,13 +43,13 @@ function Calendar({day,pick,visits}){
  return <section className="calendar"><div className="line"><h3>{fmt(month,{month:'long',year:'numeric'})}</h3><button aria-label="Previous month" onClick={()=>monthSet(shift(month,0,-1))}><ChevronLeft/></button><button aria-label="Next month" onClick={()=>monthSet(shift(month,0,1))}><ChevronRight/></button></div><div className="dates">{'SMTWTFS'.split('').map((w,i)=><small key={i}>{w}</small>)}{Array.from({length:begin+Number(shift(shift(month,0,1),-1).slice(-2))>35?42:35},(_,i)=>{const d=shift(month,i-begin);return <button key={d} aria-label={d} className={(day===d?'selected ':d===today()?'now ':'')+(d.slice(0,7)!==month.slice(0,7)?'faint ':'')+(visits.some(a=>a.date===d&&ok(a))?'dot':'')} onClick={()=>pick(d)}>{Number(d.slice(-2))}</button>})}</div></section>
 }
 function Field({label,name,v='',opts,...attrs}){return <label>{label}{opts?<select name={name} defaultValue={v} {...attrs}>{choices(opts)}</select>:<input name={name} defaultValue={v} {...attrs}/>}</label>}
-function InvoiceActions({a,open,remind}){
+function InvoiceActions({a,open,remind,caption}){
  const [notice,note]=useState('')
  async function deliver(share){
   try{
    const file=invoiceFile(a)
    if(share&&navigator.share&&navigator.canShare?.({files:[file]})){
-    await navigator.share({files:[file],title:invoiceId(a)})
+    await navigator.share({files:[file],title:invoiceId(a),text:caption||billingText(a,false)})
     return
    }
    const url=URL.createObjectURL(file),link=document.createElement('a')
@@ -61,10 +61,10 @@ function InvoiceActions({a,open,remind}){
  return <div className="wide billActions">
  <div className="line"><h3>{invoiceId(a)}</h3><b>{balance(a)?money(balance(a))+' due':'Paid in full'}</b></div>
  <p>{balance(a)?'Due '+fmt(dueDate(a)):'Payment complete'} · {a.method||'Method unrecorded'}</p>
- <div className="actions"><button type="button" className="outline" onClick={()=>deliver(false)}>Download PDF</button><button type="button" className="outline" onClick={()=>window.print()}>Print</button><button type="button" className="outline" onClick={()=>deliver(true)}>Share PDF</button></div>
+ <div className="actions"><button type="button" className="outline" onClick={()=>deliver(false)}>Download PDF</button><button type="button" className="outline" onClick={()=>window.print()}>Print</button><button type="button" className="outline" onClick={()=>deliver(true)}>Share message + PDF</button></div>
  {notice&&<p role="status">{notice}</p>}
  {open&&<div className="actions"><button type="button" className="primary" onClick={open}>WhatsApp invoice</button>{needsReminder(a,today())&&<button type="button" className="outline" onClick={remind}>Payment reminder</button>}</div>}
- <small>To share the PDF, choose WhatsApp and verify the recipient. If file sharing is unavailable, attach the downloaded PDF manually.</small>
+ <small>Choose WhatsApp in the share sheet and check the PDF and recipient. On desktop, attach the download manually.</small>
  </div>
 }
 function InvoicePrint({a}){
@@ -72,9 +72,31 @@ function InvoicePrint({a}){
  useEffect(()=>{setImg(invoiceCanvas(a).toDataURL('image/png'))},[a])
  return <div className="print sheet">{img&&<img src={img} alt="A4 invoice"/>}</div>
 }
-// The test sender is a local reminder only. WhatsApp controls account selection.
-const senderLink=/^#sender=([6-9]\d{9})$/.exec(location.hash)
-const expectedSender=senderLink?'+91 '+senderLink[1].slice(0,5)+' '+senderLink[1].slice(5):clinicPhone
+function ReminderPreview({visits,dialog}){
+ const [filter,pick]=useState('Balances')
+ const d=today()
+ const list=visits.filter(ok).flatMap(v=>{
+  const actions=[]
+  const add=(category,date,title,at='10:00')=>actions.push({v,category,date,title,at})
+  if(balance(v)>0){
+   add('Balances',dueDate(v),'Payment due')
+   add('Balances',shift(dueDate(v),3),'Overdue reminder')
+  }
+  if(v.follow&&v.status==='Completed'&&!visits.some(n=>n.phone===v.phone&&n.name.trim().toLowerCase()===v.name.trim().toLowerCase()&&n.date+n.time>v.date+v.time&&['Confirmed','Completed'].includes(n.status)))add('Follow-ups',v.follow,'Review reminder')
+  if(v.status==='Confirmed'&&v.date>=d)add('Visits',shift(v.date,-1),'Appointment reminder',v.time)
+  if(v.fee>0&&!balance(v))add('Receipts',v.date,'Paid receipt','')
+  return actions
+ }).filter(x=>x.category===filter).sort((a,b)=>(a.date+a.at).localeCompare(b.date+b.at))
+ return <div className="reminders">
+ <p>Sample schedule · India time. No messages sent. Live reminders require consent and clinic activation.</p>
+ <div className="actions">{['Balances','Follow-ups','Visits','Receipts'].map(k=><button key={k} className={filter===k?'primary':'outline'} onClick={()=>pick(k)}>{k}</button>)}</div>
+ <p>{filter==='Balances'?'The latest PDF goes with each reminder. Full payment stops both. A reminder within 12 hours of a new bill is skipped in live mode.':filter==='Follow-ups'?'Set a follow-up date on a completed visit. A newer confirmed booking suppresses the reminder.':filter==='Visits'?'Sent 24 hours before the visit when booked far enough ahead.':'Full payment generates a receipt.'}</p>
+ {!list.length&&<p>Nothing to show for this filter.</p>}
+ {list.map(({v,date,title,at,category})=><details key={v.id+title} className="reminderRow">
+ <summary><b>{v.name} · {title}</b><small>{fmt(date)} {at&&' · '+clock(at)}{date===d?' · Today':date<d?' · Past':''}{['Balances','Receipts'].includes(category)?' · PDF':''}</small></summary>
+ {['Balances','Receipts'].includes(category)?<><p>{billingText(v,category==='Balances')}</p><InvoiceActions a={v} caption={billingText(v,category==='Balances')}/><button className="outline" onClick={()=>dialog('visit',v,'Billing')}>Update payment</button></>:<><p>{category==='Visits'?'Your sample appointment is on '+fmt(v.date)+' at '+clock(v.time)+'.':'Your follow-up is due on '+fmt(date)+'. Please contact City Smiles to book a time.'}</p><button className="outline" onClick={()=>dialog('visit',v)}>Edit visit</button></>}
+ </details>)}</div>
+}
 function WhatsAppDemo({visit,billMode}){
  const [verified,verify]=useState(false)
  const bill=!!billMode
@@ -88,16 +110,16 @@ function WhatsAppDemo({visit,billMode}){
  const url='https://wa.me/91'+mobile+'?text='+encodeURIComponent(text)
  return <div className="wa">
  <p>{bill?"Check the sample invoice before sharing.":visit.test?'Try the message using a sample appointment.':'Appointment confirmed in this demo.'}</p>
- <div className="message"><b>Send from · {expectedSender}</b><br/>Use this account in WhatsApp on your phone or <a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">link WhatsApp Web</a>. {senderLink?'This test setting ends on refresh.':''}</div>
+ <div className="message"><b>Send from · {clinicPhone}</b><br/>Use this account in WhatsApp on your phone or <a href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">link WhatsApp Web</a>. </div>
  <div className="actions">{(bill?(needsReminder(visit,today())?['Invoice','Payment reminder']:['Invoice']):['Confirmation','Reminder']).map(k=><button key={k} className={kind===k?'on':'outline'} onClick={()=>{setKind(k);copy(false)}}>{k}</button>)}</div>
  <label>Send to · Recipient number (+91)<input type="tel" autoComplete="off" placeholder="10-digit mobile number" value={number} maxLength={20} onChange={e=>{setNumber(e.target.value);verify(false)}}/></label>
  {number&&!valid(mobile)&&<small className="err">Enter a valid Indian mobile number.</small>}
  <div className="message">{text}</div>
- <label className="sender"><input type="checkbox" checked={verified} onChange={e=>verify(e.target.checked)}/>I’ve checked that WhatsApp is signed in as {expectedSender}.</label>
+ <label className="sender"><input type="checkbox" checked={verified} onChange={e=>verify(e.target.checked)}/>I’ve checked that WhatsApp is signed in as {clinicPhone}.</label>
  <small>WhatsApp uses the active account. The browser cannot verify or change it.</small>
- <div className="actions">{valid(mobile)&&verified?<a className="primary" href={url} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>:<button disabled className="primary">Open WhatsApp</button>}
+ <div className="actions">{valid(mobile)&&verified?<a className="primary" href={url} target="_blank" rel="noopener noreferrer">{bill?'WhatsApp text only':'Open WhatsApp'}</a>:<button disabled className="primary">{bill?'WhatsApp text only':'Open WhatsApp'}</button>}
  <button className="outline" onClick={async()=>{try{await navigator.clipboard.writeText(text);copy(true)}catch{window.prompt('Copy this message',text)}}}>{copied?'Copied':'Copy message'}</button></div>
- {bill&&kind==='Invoice'&&<InvoiceActions a={visit}/>}
+ {bill&&<InvoiceActions a={visit} caption={text}/>}
  <p>Check the recipient and tap Send in WhatsApp. This demo does not send messages automatically.</p></div>
 }
 
@@ -115,7 +137,7 @@ function App(){
  },[state,businessDay])
 
  function route(i){change('Visit');edit({});assign('');dateSet(today());mark({});go(i);search('');select('All');open(false);show(null);error('');window.scrollTo(0,0);window.history.replaceState(null,'',i===9?'#booking':i===3?'#billing':location.pathname)}
- useEffect(()=>{const d=today();pick(d);from(d.slice(0,7)+'-01');to(d);if(location.hash==='#billing')go(3);if(location.hash==='#dues'){go(3);select('Due now')}if(senderLink||/^#whatsapp(?:=[6-9]\d{9})?$/.test(location.hash)){edit({test:true,phone:'',date:shift(d,1),time:'11:00'});show('wa');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#booking'){go(9);dateSet(d)}
+ useEffect(()=>{const d=today();pick(d);from(d.slice(0,7)+'-01');to(d);if(location.hash==='#reminders'){go(3);show('reminders');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#billing')go(3);if(location.hash==='#dues'){go(3);select('Due now')}if(/^#sender=/.test(location.hash)||/^#whatsapp(?:=[6-9]\d{9})?$/.test(location.hash)){edit({test:true,phone:'',date:shift(d,1),time:'11:00'});show('wa');window.history.replaceState(null,'',location.pathname)}if(location.hash==='#booking'){go(9);dateSet(d)}
  api('load').then(async r=>{if(!r.rev){r.data=demo(d);try{r.rev=(await api('save',r)).rev}catch(e){r=await api('load');if(!r.rev)throw e}}const names={'Dr. Kaur':'Dr. Malika','Dr. Mehta':'Dr. Ravi Kant'}
  r.data=r.data.map(a=>a.kind==='Team'&&Object.hasOwn(names,a.name)?{...a,name:names[a.name]}:Object.hasOwn(names,a.doctor)?{...a,doctor:names[a.doctor]}:a)
  set(r)}).catch(e=>error(e.message))
@@ -192,15 +214,15 @@ function App(){
  const fields=[['Quantity',['In stock','Low stock','Order placed']],['Lab work',['Sent','Ready','Received','Delivered']],['Role',['On duty','Off duty','On leave']]][view-6]
  return <><aside className={menu?'open':''}><Brand/><button className="mobile close" onClick={()=>open(false)}><X/></button>{nav.map((n,i)=>{let I=ico[i];return <div key={n}>{[0,5,9].includes(i)&&<small className="group">{i===0?'Workspace':i===5?'Practice':'Clinic'}</small>}<button className={view===i?'on':''} onClick={()=>route(i)}><I/>{n}{i===3&&payable.length>0&&<span className="count">{payable.length}</span>}{i===1&&pending.length>0&&<span className="count">{pending.length}</span>}</button></div>})}<a className="foot" href="https://www.citysmilesratia.com/" target="_blank" rel="noreferrer"><MapPin/> citysmilesratia.com</a></aside>
  <main><header><button className="mobile" aria-label="Menu" onClick={()=>open(true)}><Menu/></button><div className="search"><Search/><input placeholder="Search patients, treatments…" value={q} onChange={e=>{search(e.target.value);select('All')}}/>{q&&<button onClick={()=>search('')}><X/></button>}</div><span className="demo">Demo clinic</span><button className="bell" aria-label="Notifications" onClick={()=>dialog('alerts')}><Bell/>{(pending.length>0||payable.length>0)&&<em/>}</button><button className="user" onClick={()=>route(10)}><span className="avatar c0">CS</span><b>City Smiles<small>Administrator</small></b></button></header>
- <div className="notice">{window.demoLogout?<button onClick={window.demoLogout}>Demo admin · Sign out</button>:'Demo only'} · Use fictional data · No real bookings<button onClick={()=>dialog('wa',{test:true,date:shift(today(),1),time:'11:00'})}>Test WhatsApp</button><button onClick={()=>route(view===9?0:9)}>{view===9?'Open dashboard':'Try booking'}</button></div><article><div className="title"><div><h1>{q?'Search':overview?'Clinic overview':nav[view]}</h1><p>{overview||view===1?fmt(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · Ratia, Haryana':'City Smiles Dental Clinic · Ratia'}</p></div>{(view<6&&view!==4||tools)&&<button className="primary" onClick={tools?()=>dialog('record'):newVisit}><Plus/>{tools?['Add item','Add order','Add member'][view-6]:'New appointment'}</button>}</div>
+ <div className="notice">{window.demoLogout?<button onClick={window.demoLogout}>Demo admin · Sign out</button>:'Demo only'} · Use fictional data · No real bookings<button onClick={()=>dialog('wa',{test:true,date:shift(today(),1),time:'11:00'})}>Test WhatsApp</button><button onClick={()=>dialog('reminders')}>Reminders & PDFs</button><button onClick={()=>route(view===9?0:9)}>{view===9?'Open dashboard':'Try booking'}</button></div><article><div className="title"><div><h1>{q?'Search':overview?'Clinic overview':nav[view]}</h1><p>{overview||view===1?fmt(day,{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' · Ratia, Haryana':'City Smiles Dental Clinic · Ratia'}</p></div>{(view<6&&view!==4||tools)&&<button className="primary" onClick={tools?()=>dialog('record'):newVisit}><Plus/>{tools?['Add item','Add order','Add member'][view-6]:'New appointment'}</button>}</div>
  {err&&!modal&&<p className="err">{err}</p>}
  {overview&&statcards(stats)}
  {view===3&&!q&&statcards([['Invoices',bills.length,FileText],['Billed',money(sum(bills,'fee')),Wallet],['Collected',money(sum(bills,'paid')),IndianRupee],['Outstanding',money(sum(bills,'fee')-sum(bills,'paid')),Clock3]])}
  {view===3&&!q&&<section className="dueBanner"><div><b>{payable.length} {payable.length===1?'invoice':'invoices'} due now · {money(payable.reduce((n,a)=>n+balance(a),0))}</b><small>Open an unpaid invoice to review the WhatsApp reminder.</small></div><button className="outline" onClick={()=>select(filter==='Due now'?'All':'Due now')}>{filter==='Due now'?'All invoices':'Show due now'}</button></section>}
  {q?rows:view<2?<div className="grid">{rows}{side}</div>:view===4?report:tools?<section className="pad"><h3>{nav[view]}</h3>{all.filter(a=>a.kind===nav[view]).map(a=><button className="request" key={a.id} onClick={()=>dialog('record',a)}>{view===8&&Object.hasOwn(portraits,a.name)&&<img className="portrait" alt="" src={portraits[a.name]}/>}<b>{a.name}<small>{fields[0]} · {a.detail} {a.date&&' · '+fmt(a.date)}</small></b>{a.state}<ChevronRight/></button>)}</section>:view===9?<section className="pad narrow"><Profile/><div className="doctors">{Object.entries(portraits).map(([n,url])=><div key={n}><img src={url} alt=""/><div><b>{n}</b><small>BDS · Dental surgeon</small></div></div>)}</div><h2>Request an appointment</h2><p>Use fictional details. After submitting, open the bell to confirm your test request in this tab.</p>{booking()}</section>:view===10?<section className="pad narrow"><Profile/><hr/><h3><Smartphone/> Local test notifications</h3><p>While the demo is open, you can receive alerts for bookings and a daily prompt to review due payments. Patient messages require staff approval. On iPhone, add this app to your Home Screen and open it there first.</p><div className="actions"><button className="primary" onClick={()=>alerts('enable')}>Enable alerts</button><button className="outline" onClick={()=>alerts('test')}>Send test</button><button onClick={()=>alerts('remove')}>Disable on this device</button></div><hr/><h3>Interactive demonstration</h3><p>This tab stores test records until you close it. Team entries are roster records. They do not grant access. Use fictional data only.</p><button className="outline" onClick={()=>{if(confirm('Replace all test data with the original examples?'))save(demo(today()),'Demo restored')}}>Reset demo data</button></section>:rows}
  <footer>Interactive demo · Sample patients, shifts and fees · Use fictional data only</footer></article></main>
- {modal&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)show(null)}}><section role="dialog" aria-modal="true" className="dialog"><div className="line"><h2>{(modal==='wa'||modal==='invoiceWA'||modal==='dueWA')?'WhatsApp message':modal==='record'?nav[view]:modal==='alerts'?'Notifications':modal==='success'?'Request received':draft.name||'New appointment'}</h2><button aria-label="Close" onClick={()=>show(null)}><X/></button></div>
- {['wa','invoiceWA','dueWA'].includes(modal)?<><WhatsAppDemo visit={draft} billMode={modal==='invoiceWA'?'Invoice':modal==='dueWA'?'Payment reminder':null}/>{modal!=='wa'&&<button className="outline" onClick={()=>dialog('visit',draft,'Billing')}>Back to invoice</button>}</>:modal==='alerts'?<>{payable.length>0&&<button className="outline" onClick={()=>{route(3);select('Due now')}}>Payments due · {payable.length}</button>}<h3>Booking requests</h3>{pending.map(a=><button className="request" key={a.id} onClick={()=>dialog('visit',a)}>{avatar(a)}<b>{a.name}<small>{fmt(a.date)} · {clock(a.time)}</small></b>Review</button>)}<button className="outline" onClick={()=>route(10)}>Phone alert settings</button></>:modal==='success'?<p>Demo request for {fmt(day)}. No real appointment was made.<button className="primary" onClick={()=>dialog('alerts')}>Review booking requests</button></p>:modal==='record'?<form className="form" onSubmit={submit}><Field name="name" label={view===7?'Patient':'Name'} required v={draft.name}/><Field name="detail" label={fields[0]} type={view===6?'number':'text'} min="0" opts={view===8?['Dentist','Assistant','Receptionist']:undefined} v={draft.detail} required/><Field name="state" label="Status" opts={fields[1]} v={draft.state}/>{view===7&&<Field name="date" label="Due date" type="date" v={draft.date} required/>}<button disabled={busy} className="primary wide">Save</button></form>:<>
+ {modal&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)show(null)}}><section role="dialog" aria-modal="true" className="dialog"><div className="line"><h2>{modal==='reminders'?'Reminder preview':(modal==='wa'||modal==='invoiceWA'||modal==='dueWA')?'WhatsApp message':modal==='record'?nav[view]:modal==='alerts'?'Notifications':modal==='success'?'Request received':draft.name||'New appointment'}</h2><button aria-label="Close" onClick={()=>show(null)}><X/></button></div>
+ {modal==='reminders'?<ReminderPreview visits={visits} dialog={dialog}/>:['wa','invoiceWA','dueWA'].includes(modal)?<><WhatsAppDemo visit={draft} billMode={modal==='invoiceWA'?'Invoice':modal==='dueWA'?'Payment reminder':null}/>{modal!=='wa'&&<button className="outline" onClick={()=>dialog('visit',draft,'Billing')}>Back to invoice</button>}</>:modal==='alerts'?<>{payable.length>0&&<button className="outline" onClick={()=>{route(3);select('Due now')}}>Payments due · {payable.length}</button>}<h3>Booking requests</h3>{pending.map(a=><button className="request" key={a.id} onClick={()=>dialog('visit',a)}>{avatar(a)}<b>{a.name}<small>{fmt(a.date)} · {clock(a.time)}</small></b>Review</button>)}<button className="outline" onClick={()=>route(10)}>Phone alert settings</button></>:modal==='success'?<p>Demo request for {fmt(day)}. No real appointment was made.<button className="primary" onClick={()=>dialog('alerts')}>Review booking requests</button></p>:modal==='record'?<form className="form" onSubmit={submit}><Field name="name" label={view===7?'Patient':'Name'} required v={draft.name}/><Field name="detail" label={fields[0]} type={view===6?'number':'text'} min="0" opts={view===8?['Dentist','Assistant','Receptionist']:undefined} v={draft.detail} required/><Field name="state" label="Status" opts={fields[1]} v={draft.state}/>{view===7&&<Field name="date" label="Due date" type="date" v={draft.date} required/>}<button disabled={busy} className="primary wide">Save</button></form>:<>
  {draft.id&&<><p>{fmt(draft.date)} · {clock(draft.time)} · {draft.service}</p><div className="tabs">{['Visit','Chart','Notes & Rx','Billing','Files','History'].map(n=><button className={tab===n?'on':''} key={n} onClick={()=>{setChanged(false);change(n)}}>{n}</button>)}</div></>}
  {tab==='Visit'?<>{booking()}{draft.status==='Pending'&&<button className="outline" onClick={async()=>{const confirmed={...draft,status:'Confirmed'};if(await save(all.map(a=>a.id===draft.id?confirmed:a),'Request confirmed'))dialog('wa',confirmed)}} disabled={busy}>Confirm request</button>}{draft.id&&draft.status==='Confirmed'&&<button className="primary" onClick={()=>dialog('wa',draft)}>WhatsApp saved appointment</button>}</>:tab==='Files'?<><p>Sample X-rays, consent documents and reports · PNG, JPEG or PDF up to 1 MB. Use fictional data only.</p><input type="file" disabled={busy} accept="image/png,image/jpeg,application/pdf" onChange={async e=>{
  const f=e.target.files[0]; if(!f)return

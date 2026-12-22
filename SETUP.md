@@ -38,6 +38,7 @@ The owner must verify the clinic sender with Meta. Check number eligibility befo
 | city_smiles_rescheduled | City Smiles has moved your appointment to {{1}} at {{2}}. Reply STOP to opt out. |
 | city_smiles_cancelled | Your City Smiles booking for {{1}} at {{2}} was cancelled. Reply STOP to opt out. |
 | city_smiles_tomorrow | City Smiles reminder for {{1}} at {{2}}. Reply STOP to opt out. |
+| city_smiles_followup | City Smiles follow-up due on {{1}}. Please call +91 99916 27080 to arrange a visit if needed. Reply STOP to opt out. |
 | city_smiles_staff_alert | New booking request at City Smiles for {{1}} at {{2}}. Open the staff desk to review. |
 | city_smiles_invoice | City Smiles invoice {{1}} is attached. Total {{2}}, received {{3}}, remaining {{4}}, due {{5}}. Reply STOP to opt out. |
 | city_smiles_receipt | City Smiles received payment for {{1}}. Total {{2}}, received {{3}}, balance {{4}}, original due date {{5}}. Receipt attached. Reply STOP to opt out. |
@@ -48,7 +49,7 @@ Set the Meta callback to https://city-smiles-ratia-demo.vercel.app/api/whatsapp 
 
 ## 4. Schedule and validate
 
-Cron, pg_net and the worker secret in Vault are provisioned. [schedule.sql](supabase/schedule.sql) defines the recurring job. The worker checks for queued jobs each minute. Confirm its health and review failed runs before launch. Requests and changes also attempt one immediate dispatch. Appointments confirmed more than a day ahead get a reminder 24 hours before the slot. Unpaid bills trigger an updated PDF on save, plus reminders at 10 AM India time on the due date and three days later if those times are still ahead. The queue checks for payment or withdrawal of consent before sending. Staff record cumulative payments manually. No bank or UPI reconciliation is configured.
+Cron, pg_net and the worker secret in Vault are provisioned. [schedule.sql](supabase/schedule.sql) defines the recurring job. The worker checks for queued jobs each minute. Confirm its health and review failed runs before launch. Requests and changes also attempt one immediate dispatch. Appointments confirmed more than a day ahead get a reminder 24 hours before the slot. Unpaid bills trigger an updated PDF on save, plus reminders at 10 AM India time on the due date and three days later when the reminder is more than 12 hours after the latest bill update. The queue checks for payment or withdrawal of consent before sending. Staff record cumulative payments manually. No bank or UPI reconciliation is configured.
 
 Run npm ci, npm test and npm run build locally. Test website, Google and staff bookings, duplicate slots, rescheduling, STOP, billing, partial and full payment, delivery receipts, wrong sender refusal and staff access from another device. Confirm physical PDF printing and delivery on a test handset. PDF is a payment summary, not a GST tax invoice.
 
@@ -62,3 +63,12 @@ Run npm ci, npm test and npm run build locally. Test website, Google and staff b
 ## Edge deployment
 
 Deploy supabase/edge.mjs as index.mjs with server/desk.mjs, server/webhook.mjs and server/clinic.mjs in a server subfolder. Resolve pdf-lib with npm:pdf-lib@1.17.1 for Deno. This function verifies staff bearer tokens itself, authenticates the worker against Vault and checks the webhook signature. The gateway JWT check is off for public slots, booking and Meta callback verification. Keep separate copies in sync on server changes.
+
+
+## Staff follow-up workflow
+
+After saving the first bill, open Follow-up on the completed visit. Pick a clinic-approved future date within two years. The desk keeps the entry open until someone closes or moves it. Opted-in patients get one reminder at 10 AM IST. A later confirmed or completed visit with matching name and phone suppresses the reminder. Check shared family phones manually. No appointment is created by a reminder.
+
+Use Past unclosed visits to check attendance. Confirm with staff before rescheduling or cancelling. Delivery issues lists failed and uncertain sends. Verify the conversation before marking an issue reviewed. Marking reviewed sends nothing. Inspect WhatsApp history for status and payment history for cumulative changes. Expired reminder jobs are discarded after their scheduled day or at 6 PM IST. Invoice and receipt jobs expire after 24 hours. Reconcile old bills at activation.
+
+The public preview is a schedule illustration. The service uses the actual save time, consent, delivery state and a final database check before sending. Test in a controlled clinic session before routing real patients. Verify all templates including the follow-up template and signed callbacks. Use a single consenting test recipient. Check the attachment on a phone, record a partial payment, check the revised PDF, then pay in full and confirm the due jobs are gone.

@@ -26,6 +26,10 @@ export default async function handler(req,res){
   if(op==='slots')return res.json(await rpc('slots',{date:p.date,dentist:p.dentist}))
   const actor=op==='book'?'public':await staff(req.headers.authorization)
   if(op==='list')return res.json(await rpc('list',{date:p.date,view:p.view}))
+  if(op==='reviewed'){
+   valid(Number.isSafeInteger(p.job)&&p.job>0)
+   return res.json(await rpc(op,{id:p.id,job:p.job,actor}))
+  }
   if(op==='invoice'){
    const visit=await rpc('invoice',{id:p.id})
    if(!visit)fail(404,'Invoice unavailable')
@@ -33,12 +37,16 @@ export default async function handler(req,res){
    res.setHeader('Content-Disposition','inline; filename="City-Smiles-'+visit.number+'.pdf"')
    return res.end(await pdf(visit))
   }
-  valid(['book','create','confirm','cancel','reschedule','bill','stop'].includes(op))
+  valid(['book','create','confirm','cancel','reschedule','bill','follow','stop'].includes(op))
   if(op==='stop'){
    valid(/^91[6-9]\d{9}$/.test(p.phone));return res.json(await rpc('stop',{phone:p.phone}))
   }
   const data={actor,id:p.id,revision:p.revision,date:p.date,time:p.time,dentist:p.dentist}
   if(['book','create','reschedule'].includes(op))valid(/^\d\d:(00|30)$/.test(p.time))
+  if(op==='follow'){
+   valid(p.follow===null||/^\d{4}-\d\d-\d\d$/.test(p.follow))
+   data.follow=p.follow
+  }
   if(op==='bill'){
    valid(Number.isSafeInteger(p.fee)&&Number.isSafeInteger(p.paid)&&/^\d{4}-\d\d-\d\d$/.test(p.due))
    Object.assign(data,{fee:p.fee,paid:p.paid,due:p.due})

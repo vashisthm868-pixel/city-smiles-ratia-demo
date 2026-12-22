@@ -22,9 +22,9 @@ Branding and clinic photographs belong to their respective owners.
 
 ## Invoice and reminder demo
 
-Open `#billing` for the invoice list or `#dues` for due balances. Enter the fee, cumulative amount received and due date, then save before printing or sharing the A4 invoice. Marking the balance paid removes it from the reminder queue. Run `node test-billing.mjs` to check the billing rules.
+Open `#reminders` to preview balances, follow-ups, appointment reminders and receipts. Open `#billing` for the invoice list or `#dues` for due balances. Enter the fee, cumulative amount received and due date, then save before printing or sharing the A4 invoice. Marking the balance paid removes it from the reminder queue. Run `node test-billing.mjs` to check the billing rules.
 
-WhatsApp drafts use the active WhatsApp account. Verify the sending number before opening a chat. Use Share PDF to select the recipient on supported devices or attach the download manually. The app does not verify the sender, deliver unattended reminders, or send real invoices.
+WhatsApp drafts use the active WhatsApp account. Verify the sending number before opening a chat. Use Share message + PDF to select the recipient on supported devices or attach the download manually. The app does not verify the sender, deliver unattended reminders, or send real invoices.
 
 ## Separate clinic integration
 

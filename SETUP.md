@@ -1,10 +1,18 @@
 # City Smiles activation
 
-The public demo at / uses fictional browser data. It cannot write to the live database. The separate /appointment.html and /staff.html pages are closed until configured. Do not connect real booking buttons until acceptance testing and clinic approval are complete.
+The public demo at / uses fictional browser data. It cannot write to the live database. The booking page stays closed until activated. The staff page requires verified, provisioned accounts. Do not connect real booking buttons until acceptance testing and clinic approval are complete.
 
 ## 1. Dedicated Supabase project
 
-Use a clinic-owned project. The Mumbai database already has [clinic.sql](supabase/clinic.sql) and [access.sql](supabase/access.sql). Do not re-run these migrations. It creates a private schema with row-level security, unique occupied slots, a change log and a transactional message queue. Anonymous and authenticated clients cannot execute the server RPC directly. Disable public account creation. Invite each staff member in Supabase Auth, confirm their email and set a password. Only clinic-approved, verified email addresses in the private city_smiles.staff_access table can sign in. The first address is reserved. No invitation was sent. Remove departing users from the allowlist and revoke their sessions. This version gives all allowlisted staff the same desk privileges. Verify backups, data retention, clinic privacy notice, incident procedures and access before real patients.
+The Mumbai project has clinic.sql, access.sql and practice.sql. Never rerun initial migrations. New installations need all three in this order. Disable public account creation and use clinic-controlled accounts only. The staff desk uses Supabase Auth, an authenticator and the city_desk function. It checks the verified email, linked account UUID, active role and second factor on every request. The public booking service does not handle staff sign-in.
+
+### Activation
+
+1. Get the owner's approval before sending an invitation. Set up the first owner through Supabase Auth using a secure password enrolment flow on a clinic-controlled device. The approved email remains reserved until the verified account is linked. Never paste credentials into chat or GitHub.
+2. After verifying the account and the clinic's registration details, an authorized database administrator sets staff_access.account to that verified auth.users.id and sets display_name and registration on the matching owner record. Check both email and identity before linking. Never infer the registration number. Leave it empty to block prescriptions.
+3. Sign in at /staff.html and enrol an authenticator. Check account recovery and the sign-out path. The owner can prepare reception and dentist roles under Team. Save the entry again after the matching email has been verified to link its UUID. Disable departed staff and revoke their sessions. Disabled accounts cannot make new desk requests. Staff should close their session when leaving a workstation.
+4. Use /staff.html#training with fictional examples for demonstrations. Reloading clears the training data. This mode never calls the patient database. Clinical entries are append-only. Print prescriptions for manual signature. Upload the original signed consent form separately. Use one order reference throughout a lab case.
+5. Rehearse on a separate test project before launch. Check patient identity and phone before linking a request. A shared family mobile does not merge records. Review role separation, delivery failures, restore from an independent backup, retention and document handling with the clinic. Keep real patient intake closed until reviewed.
 
 ## 2. Supabase function secrets
 

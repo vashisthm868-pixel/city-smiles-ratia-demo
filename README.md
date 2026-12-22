@@ -2,6 +2,10 @@
 
 Interactive demonstration of the appointment calendar, patient history, adult tooth chart, treatment notes, billing, reports, inventory and lab orders. Use fictional records only. This project is independent of the clinic's production website.
 
+## Practice desk
+
+[Staff sign-in](https://city-smiles-ratia-demo.vercel.app/staff.html) and [training](https://city-smiles-ratia-demo.vercel.app/staff.html#training) use the same workspace. Training is isolated in memory. The older public demonstration is separate. See SETUP.md for the account, clinical and backup checks required before use.
+
 ## Try it
 
 Open the booking page, request an available slot, and review the request with the bell in the same tab. The WhatsApp test opens a prefilled draft for manual sending. Use your own number. Device alerts are local and require browser permission.

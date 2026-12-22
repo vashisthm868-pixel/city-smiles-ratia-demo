@@ -17,3 +17,8 @@ body{--green:#2d4a3e;background:#f6f8f5;color:#1c322b}.stats section:first-child
 .reminderRow summary small{display:block;margin:5px 0 0 18px;font-size:14px}
 .reminderRow[open]{background:#f5faf6;padding:14px;border-radius:12px}
 .reminderRow .billActions{margin:12px 0}
+.documentPreview button{display:flex;gap:10px;align-items:center;text-align:left;background:#e2efe7;padding:14px;width:100%;margin-top:12px;border-radius:10px;font-weight:bold}
+.documentPreview small{display:block;font-weight:400;margin-top:4px}
+.documentPreview img{width:100%;margin-top:8px;border:1px solid #d1ddd6}
+.selectedInvoice{display:none}
+@media print{body:has(.selectedInvoice) #root{display:none!important}.selectedInvoice{display:block!important;width:209mm;height:296mm}}

@@ -18,7 +18,7 @@ async function openDemo(credentials){
     form.reset()
     setTimeout(window.demoLogout,Math.max(0,expires-Date.now()))
     window.addEventListener('pageshow',event=>{if(event.persisted)location.reload()})
-    await import('./app.js?v=8')
+    await import('./app.js?v=9')
   }catch(err){message.textContent=err.message}
   finally{button.disabled=false}
 }

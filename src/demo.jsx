@@ -22,7 +22,7 @@ const sum=(arr,k)=>arr.reduce((s,a)=>s+Number(a[k]||0),0)
 const choices=arr=>arr.map(a=><option key={a}>{a}</option>)
 function demo(d){
  const visits=['Aarav Sharma','Simran Kaur','Rohan Mehta','Neha Gupta','Arjun Singh','Priya Bansal','Karan Kumar','Meera Verma','Vikram Saini','Ananya Jain','Ishita Rao','Kabir Gill'].map((name,i)=>({id:'demo'+i,name,phone:'00000000'+String(10+i),date:shift(d,[0,0,0,0,0,0,0,0,0,0,0,0][i]),time:sunday(d)?slots(d)[Math.floor(i/2)]:times[[1,2,3,4,6,7,10,12,13,14,16,18][i]],doctor:i%2?'Dr. Ravi Kant':'Dr. Malika',service:services[[1,2,0,3,4,1,5,0,2,6,3,4][i]],status:statuses[[3,3,3,2,1,0,0,0,4,0,4,0][i]],fee:[4500,2000,500,1500][i]||0,paid:[4000,2000,500][i]||0,follow:i===0?shift(d,7):''}))
- return [...visits,...[1,2,4,6,7,9,12,15,-1,-3,-5,-8].map((x,i)=>({...visits[i],id:'extra'+i,date:shift(d,x),time:slots(shift(d,x))[i%slots(shift(d,x)).length],fee:x<0?1000:0,paid:x<0?1000:0,status:x<0?'Completed':'Confirmed',follow:''})),{kind:'Inventory',name:'Dental gloves',detail:'24',state:'In stock',id:'glove'},{kind:'Lab orders',name:'Aarav Sharma',detail:'Ceramic crown',date:shift(d,3),state:'Sent',id:'crown'},...['Dr. Malika','Dr. Ravi Kant'].map(name=>({kind:'Team',name,detail:'Dentist',state:'On duty',id:name}))]
+ return [...visits,...[1,2,4,6,7,9,12,15,-1,-3,-5,-8].map((x,i)=>({...visits[i],id:'extra'+i,date:shift(d,x),time:slots(shift(d,x))[i%slots(shift(d,x)).length],fee:x<0?1000:0,paid:x<0?1000:0,status:x<0?'Completed':'Confirmed',follow:i===11?shift(d,2):''})),{kind:'Inventory',name:'Dental gloves',detail:'24',state:'In stock',id:'glove'},{kind:'Lab orders',name:'Aarav Sharma',detail:'Ceramic crown',date:shift(d,3),state:'Sent',id:'crown'},...['Dr. Malika','Dr. Ravi Kant'].map(name=>({kind:'Team',name,detail:'Dentist',state:'On duty',id:name}))]
 }
 const storageKey=window.demoLogout?'city-admin-v1':'city-demo-v1'
 async function api(op,params={}){
@@ -45,6 +45,14 @@ function Calendar({day,pick,visits}){
 function Field({label,name,v='',opts,...attrs}){return <label>{label}{opts?<select name={name} defaultValue={v} {...attrs}>{choices(opts)}</select>:<input name={name} defaultValue={v} {...attrs}/>}</label>}
 function InvoiceActions({a,open,remind,caption}){
  const [notice,note]=useState('')
+ function printInvoice(){
+  const page=invoiceCanvas(a)
+  page.className='selectedInvoice'
+  document.body.append(page)
+  const done=()=>page.remove()
+  window.addEventListener('afterprint',done,{once:true})
+  try{window.print()}catch{done();note('Use Download PDF to print this invoice.')}
+ }
  async function deliver(share){
   try{
    const file=invoiceFile(a)
@@ -61,7 +69,7 @@ function InvoiceActions({a,open,remind,caption}){
  return <div className="wide billActions">
  <div className="line"><h3>{invoiceId(a)}</h3><b>{balance(a)?money(balance(a))+' due':'Paid in full'}</b></div>
  <p>{balance(a)?'Due '+fmt(dueDate(a)):'Payment complete'} · {a.method||'Method unrecorded'}</p>
- <div className="actions"><button type="button" className="outline" onClick={()=>deliver(false)}>Download PDF</button><button type="button" className="outline" onClick={()=>window.print()}>Print</button><button type="button" className="outline" onClick={()=>deliver(true)}>Share message + PDF</button></div>
+ <div className="actions"><button type="button" className="outline" onClick={()=>deliver(false)}>Download PDF</button><button type="button" className="outline" onClick={printInvoice}>Print</button><button type="button" className="outline" onClick={()=>deliver(true)}>Share message + PDF</button></div>
  {notice&&<p role="status">{notice}</p>}
  {open&&<div className="actions"><button type="button" className="primary" onClick={open}>WhatsApp invoice</button>{needsReminder(a,today())&&<button type="button" className="outline" onClick={remind}>Payment reminder</button>}</div>}
  <small>Choose WhatsApp in the share sheet and check the PDF and recipient. On desktop, attach the download manually.</small>
@@ -71,6 +79,14 @@ function InvoicePrint({a}){
  const [img,setImg]=useState('')
  useEffect(()=>{setImg(invoiceCanvas(a).toDataURL('image/png'))},[a])
  return <div className="print sheet">{img&&<img src={img} alt="A4 invoice"/>}</div>
+}
+function DocumentPreview({visit}){
+ const [img,set]=useState('')
+ return <div className="documentPreview">
+ <button type="button" onClick={()=>set(img?'':invoiceCanvas(visit).toDataURL('image/jpeg',.86))} aria-expanded={!!img}>
+ <FileText/><span>{invoiceId(visit)}.pdf<small>{img?'Hide preview':'View attached PDF'}</small></span></button>
+ {img&&<img src={img} alt="Sample invoice preview"/>}
+ </div>
 }
 function ReminderPreview({visits,dialog}){
  const [filter,pick]=useState('Balances')
@@ -94,7 +110,7 @@ function ReminderPreview({visits,dialog}){
  {!list.length&&<p>Nothing to show for this filter.</p>}
  {list.map(({v,date,title,at,category})=><details key={v.id+title} className="reminderRow">
  <summary><b>{v.name} · {title}</b><small>{fmt(date)} {at&&' · '+clock(at)}{date===d?' · Today':date<d?' · Past':''}{['Balances','Receipts'].includes(category)?' · PDF':''}</small></summary>
- {['Balances','Receipts'].includes(category)?<><p>{billingText(v,category==='Balances')}</p><InvoiceActions a={v} caption={billingText(v,category==='Balances')}/><button className="outline" onClick={()=>dialog('visit',v,'Billing')}>Update payment</button></>:<><p>{category==='Visits'?'Your sample appointment is on '+fmt(v.date)+' at '+clock(v.time)+'.':'Your follow-up is due on '+fmt(date)+'. Please contact City Smiles to book a time.'}</p><button className="outline" onClick={()=>dialog('visit',v)}>Edit visit</button></>}
+ {['Balances','Receipts'].includes(category)?<><DocumentPreview visit={v}/><p>{billingText(v,category==='Balances')}</p><InvoiceActions a={v} caption={billingText(v,category==='Balances')}/><button className="outline" onClick={()=>dialog('visit',v,'Billing')}>Update payment</button></>:<><p>{category==='Visits'?'Your sample appointment is on '+fmt(v.date)+' at '+clock(v.time)+'.':'Your follow-up is due on '+fmt(date)+'. Please contact City Smiles to book a time.'}</p><button className="outline" onClick={()=>dialog('visit',v)}>Edit visit</button></>}
  </details>)}</div>
 }
 function WhatsAppDemo({visit,billMode}){

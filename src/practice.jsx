@@ -93,6 +93,10 @@ function Patient({a,ctx}){
  {tab==='Overview'&&<><div className="line"><h2>Patient details</h2><button onClick={()=>setEdit(edit?'':'edit')}>Edit details</button></div>
  <p>{a.address||'Address unrecorded'}</p>
  {edit&&<PersonForm a={edit==='edit'?a:null} save={d=>edit==='edit'?save('edit',d):save('register',d)}/>}
+ <details><summary>Optional contact permissions</summary><p>Only select channels explicitly agreed to by this patient. These create staff tasks. No greetings or review requests are sent automatically.</p>
+ <Form title="Save permissions" save={d=>save('preferences',{greeting:!!d.greeting,review:!!d.review})}>
+ <label><input name="greeting" type="checkbox" defaultChecked={!!a.greeting_at}/> Birthday greetings</label>
+ <label><input name="review" type="checkbox" defaultChecked={!!a.review_at}/> Request feedback</label></Form></details>
  <h3>Family members</h3><div className="bar">{a.relatives.map(x=><button key={x.id} onClick={()=>open(x.id)}>{x.name}</button>)}<button onClick={()=>setEdit('family')}><Plus/> Add relative</button></div>
  {clinical&&<><h2>Medical history</h2><Form save={d=>add('history',d)} title="Save history"><Field label="Known allergies" name="allergies" maxLength={1200} value={a.allergies} optional/><Field label="Health history and existing medicines" type="area" name="history" value={a.history} optional/></Form></>}</>}
  {tab==='Dental chart'&&<Teeth a={a} add={add}/>}
@@ -191,7 +195,7 @@ function Reports({rows,ctx,set,params}){
  {rows.map((x,i)=><article key={i}><small>{stamp(x.created_at)} · {x.kind} · {x.method}</small><b>{money(x.amount)}</b> {x.memo}</article>)}</section></>
 }
 
-const menus=[['search','Patients',Users],['list','Appointments',CalendarDays],['labs','Lab orders',FlaskConical],['stock','Inventory',Package],['report','Accounts',Wallet],['team','Team',Users],['audit','Activity',ShieldCheck]]
+const menus=[['search','Patients',Users],['list','Appointments',CalendarDays],['tasks','Follow-ups',CalendarDays],['labs','Lab orders',FlaskConical],['stock','Inventory',Package],['report','Accounts',Wallet],['team','Team',Users],['audit','Activity',ShieldCheck]]
 function TeamForm({x,run}){
  return <Form title={x?'Save access':'Prepare staff access'} save={d=>{
   if(confirm('Update access for '+d.email+'? No email will be sent.'))return run('roster',{...d,enabled:d.enabled==='Enabled'})
@@ -200,6 +204,20 @@ function TeamForm({x,run}){
  <Field name="role" opts={['reception','dentist']} label="Role" value={x?.role||'reception'}/>
  <Field name="registration" label="Dentist registration" value={x?.registration} optional/>
  <Field name="enabled" label="Access" opts={['Enabled','Disabled']} value={x&&!x.enabled?'Disabled':'Enabled'}/></Form>
+}
+function Tasks({rows,ctx}){
+ const [hi,language]=state(false)
+ const drafts={
+  'Birthday':['Happy birthday from City Smiles Dental Clinic, Ratia!','सिटी स्माइल्स डेंटल क्लिनिक, रतिया की ओर से आपको जन्मदिन की शुभकामनाएँ।'],
+  'Review request':['Thank you for visiting City Smiles, Ratia. We welcome your honest feedback about your visit.','सिटी स्माइल्स, रतिया आने के लिए धन्यवाद। कृपया अपने अनुभव के बारे में अपनी राय साझा करें।'],
+  'Six-month recall':['Your six-month check-up is due. Call City Smiles, Ratia on 9991627080 to arrange a visit.','आपकी छह महीने की जाँच का समय आ गया है। समय लेने के लिए सिटी स्माइल्स, रतिया को 9991627080 पर कॉल करें।'],
+  'Follow-up due':['Your follow-up is due. Call City Smiles, Ratia on 9991627080 to arrange a visit.','आपके फ़ॉलो-अप का समय आ गया है। अपॉइंटमेंट के लिए सिटी स्माइल्स, रतिया को 9991627080 पर कॉल करें।']
+ }
+ return <section><div className="line"><b>Staff review · No automatic sending</b><button onClick={()=>language(!hi)}>{hi?'English':'हिन्दी'}</button></div>
+ <p>Check consent and message history before contact. Marking handled closes the task only.</p>
+ {rows.map(x=><article key={x.id+x.task}><small>{x.due} · {x.reason}</small><h3>{x.name} · {phone(x.phone)}</h3>
+ <p>{drafts[x.reason][+hi]}</p><button onClick={()=>ctx.open(x.id,'Visits')}>Check visits</button>
+ <Form title="Mark handled" save={()=>ctx.run('close_task',{pid:x.id,task:x.task})}/></article>)}</section>
 }
 function Desk({me}){
  const [page,go]=state('search'),[params,set]=state({}),[rows,load]=state(null),[tab,setTab]=state('Overview')
@@ -265,7 +283,7 @@ function Desk({me}){
  {page==='list'&&<><div className="bar tabs">{Object.entries({schedule:'Schedule',requests:'Requests',due:'Unpaid',follow:'Follow-ups',missed:'Past open visits',review:'Delivery issues'}).map(([k,t])=><button className={params.view===k?'selected':''} key={k} onClick={()=>move('list',{...params,view:k})}>{t}</button>)}</div><section>
  {params.view==='schedule'&&<input aria-label="Schedule date" type="date" value={params.date} onChange={e=>{if(e.target.value)move('list',{...params,date:e.target.value})}}/>}
  <p>Book a new visit from a patient’s record.</p>{rows.map(v=><Visit key={v.id} v={v} ctx={ctx}/>)}{rows.length===250&&<p>First 250 matches shown.</p>}</section></>}
- {page==='report'&&<Reports rows={rows} ctx={ctx} params={params} set={set}/>}
+ {page==='tasks'&&<Tasks rows={rows} ctx={ctx}/>}{page==='report'&&<Reports rows={rows} ctx={ctx} params={params} set={set}/>}
  {page==='stock'&&<section><Form title="Add item" save={d=>run('adjust',{...d,qty:+d.qty,minimum:+d.minimum})}><Field label="Supply" name="item"/><Field label="Quantity" type="number" name="qty" min="0"/><Field label="Low stock threshold" type="number" name="minimum" min="0"/></Form>
  {rows.map(x=><article key={x.id}><div className="line"><h3>{x.item} · {x.qty}</h3>{x.qty<=x.minimum&&<b className="warn">Low stock</b>}</div>
  <Form title="Adjust stock" save={d=>run('adjust',{id:x.id,rev:x.rev,qty:+d.qty})}><Field label="Change (+ received / − used)" type="number" name="qty" min={-x.qty}/></Form></article>)}</section>}

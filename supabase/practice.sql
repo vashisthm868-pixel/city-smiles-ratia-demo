@@ -39,14 +39,26 @@ alter table city_smiles.stock enable row level security;
 alter table city_smiles.audit enable row level security;
 revoke all on all tables in schema city_smiles from public,anon,authenticated;
 
-create or replace function public.city_desk(op text,p jsonb default '{}')
-returns jsonb language plpgsql security definer set search_path=pg_catalog,city_smiles as $$
+-- Additional desk tasks never release outbound messages.
+alter table city_smiles.patients add column greeting_at timestamptz, add column review_at timestamptz;
+create table city_smiles.closed_tasks(
+ patient_id uuid references city_smiles.patients,task text not null, actor uuid not null,closed_at timestamptz default now(),primary key(patient_id,task)
+);
+alter table city_smiles.closed_tasks enable row level security;
+revoke all on city_smiles.closed_tasks from public,anon,authenticated;
+-- Only the invoker wrapper lives in the PostgREST schema.
+create schema city_internal;
+revoke all on schema city_internal from public,anon,authenticated;
+grant usage on schema city_internal to authenticated;
+create or replace function city_internal.desk(op text,p jsonb default '{}')
+returns jsonb language plpgsql security definer set search_path=pg_catalog,city_smiles,pg_temp as $$
 declare
  who uuid:=auth.uid(); s staff_access; clinical boolean; day date:=(now() at time zone 'Asia/Kolkata')::date;
  pid uuid:=(p->>'pid')::uuid; person patients; v visits; r jsonb; info jsonb:=p->'body';
  k text:=p->>'kind'; entry uuid; amount int; discount int; startday date; endday date; raw bytea; item stock;
 begin
  if who is null or auth.jwt()->>'aal' is distinct from 'aal2' then raise exception 'Second factor required'; end if;
+ if not exists(select 1 from auth.sessions ss where ss.user_id=who and ss.id=(auth.jwt()->>'session_id')::uuid) then raise exception 'Session expired'; end if;
  select a.* into s from staff_access a join auth.users u on u.id=a.account and lower(u.email)=a.email
  where a.account=who and a.enabled and u.email_confirmed_at is not null and u.deleted_at is null;
  if not found then raise exception 'Staff access required'; end if;
@@ -64,6 +76,35 @@ begin
  if op='search' then
   select coalesce(jsonb_agg(x),'[]') into r from (select id,chart_no,name,phone,dob from patients
    where position(lower(trim(coalesce(p->>'q',''))) in lower(name||' '||phone||' '||chart_no))>0 order by chart_no desc limit 60) x;
+ elsif op='preferences' then
+  update patients set greeting_at=case when p->'greeting'='true'::jsonb then now() end,
+   review_at=case when p->'review'='true'::jsonb then now() end,rev=rev+1 where id=pid and rev=(p->>'rev')::int;
+  if not found then raise exception 'Reload patient before editing'; end if;
+  r:='{}';
+ elsif op='close_task' then
+  insert into closed_tasks(patient_id,task,actor) values(pid,left(p->>'task',100),who) on conflict do nothing;
+  r:='{}';
+ elsif op='tasks' then
+  with work as (
+   select a.id,a.name,a.phone,'Birthday' as reason,day as due,'birthday-'||day as task from patients a
+   where a.greeting_at is not null and to_char(a.dob,'MM-DD')=to_char(day,'MM-DD')
+   union all
+   select a.id,a.name,a.phone,'Review request', (x.slot at time zone 'Asia/Kolkata')::date+1,'review-'||x.id from patients a
+   join visits x on x.patient_id=a.id where a.review_at is not null and x.status='Completed'
+   and (x.slot at time zone 'Asia/Kolkata')::date between day-7 and day-1
+   and not exists(select from visits later where later.patient_id=a.id and later.slot>x.slot and later.status='Completed')
+   union all
+   select a.id,a.name,a.phone,'Six-month recall', ((x.slot at time zone 'Asia/Kolkata')+interval '6 months')::date,'recall-'||x.id
+   from patients a join visits x on x.patient_id=a.id where x.status='Completed' and x.follow_date is null and x.consent_at is not null
+    and ((x.slot at time zone 'Asia/Kolkata')+interval '6 months')::date<=day
+    and not exists(select from visits later where later.patient_id=a.id and later.slot>x.slot and later.status<>'Cancelled')
+   union all
+   select a.id,a.name,a.phone,'Follow-up due',x.follow_date,'follow-'||x.id||'-'||x.follow_rev
+    from patients a join visits x on x.patient_id=a.id where x.follow_date<=day and x.consent_at is not null
+    and not exists(select from visits later where later.patient_id=a.id and later.slot>x.slot and later.status in ('Confirmed','Completed'))
+  )
+  select coalesce(jsonb_agg(w order by w.due),'[]') into r from work w where not exists(select from suppressed b where b.phone=w.phone)
+   and not exists(select from closed_tasks c where c.patient_id=w.id and c.task=w.task);
  elsif op='patient' then
   r:=(case when clinical then to_jsonb(person) else to_jsonb(person)-'history'-'allergies'-'teeth' end)
    ||jsonb_build_object('entries',case when clinical then (select coalesce(jsonb_agg(e order by e.created_at desc),'[]') from entries e where e.patient_id=pid) else '[]'::jsonb end,
@@ -79,7 +120,7 @@ begin
   else
    if person.rev is distinct from (p->>'rev')::int then raise exception 'Reload patient before editing'; end if;
    if person.phone<>p->>'phone' and exists(select from visits a where a.patient_id=pid and (a.status in ('Pending','Confirmed') or a.fee>a.paid or a.follow_date is not null or exists(select from queue q where q.visit=a.id and q.state in ('waiting','sending')))) then raise exception 'Resolve open visits and messages before changing phone'; end if;
-   update patients set name=trim(p->>'name'),phone=p->>'phone',dob=(p->>'dob')::date,address=coalesce(p->>'address',''),rev=rev+1 where id=pid;
+   update patients set greeting_at=case when phone=p->>'phone' then greeting_at end, review_at=case when phone=p->>'phone' then review_at end,name=trim(p->>'name'),phone=p->>'phone',dob=(p->>'dob')::date,address=coalesce(p->>'address',''),rev=rev+1 where id=pid;
   end if;
   r:=jsonb_build_object('id',pid);
  elsif op='entry' then
@@ -172,6 +213,15 @@ begin
  else raise exception 'Unknown operation'; end if;
  insert into audit(actor,action,ref) values(who,case when op='entry' then k else op end,coalesce(pid,(p->>'id')::uuid));
  return r;
+end $$;
+revoke all on function city_internal.desk(text,jsonb) from public,anon;
+grant execute on function city_internal.desk(text,jsonb) to authenticated;
+create or replace function public.city_desk(op text,p jsonb default '{}')
+returns jsonb language plpgsql security invoker set search_path=pg_catalog,pg_temp as $$
+begin
+ if auth.jwt()->>'aal' is distinct from 'aal2' then raise exception 'Second factor required'; end if;
+ if jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>2900000 then raise exception 'Invalid request'; end if;
+ return city_internal.desk(op,p);
 end $$;
 revoke all on function public.city_desk(text,jsonb) from public,anon;
 grant execute on function public.city_desk(text,jsonb) to authenticated;

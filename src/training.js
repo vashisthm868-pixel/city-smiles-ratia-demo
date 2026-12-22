@@ -4,7 +4,9 @@ export function training(today){
  const me={role:'owner',name:'Demo dentist',registration:'Sample only'}
  const roster=[{...me,linked:true,enabled:true}],people=[],visits=[],stock=[],money=[],events=[],files=new Map()
  function add(p){const a={id:id(),chart_no:people.length+1,name:p.name,phone:p.phone,dob:p.dob,address:p.address||'',family:p.pid,rev:1,teeth:{},entries:[]};people.unshift(a);return a}
+ const tasks=[]
  const first=add({name:'Aarav Sharma',phone:'910000000000',dob:'1995-11-24'})
+ tasks.push({id:first.id,name:first.name,phone:first.phone,task:'sample',reason:'Follow-up due',due:today})
  first.teeth={16:'Filling',21:'Watch'};first.allergies='Not yet reviewed'
  add({name:'Neha Gupta',phone:'910000000001'})
  people.reverse()
@@ -15,6 +17,9 @@ export function training(today){
   const a=people.find(x=>x.id===p.pid),v=visits.find(x=>x.id===p.id)
   events.unshift({action:op,display_name:me.name,at:now()})
   if(op==='me')return me
+  if(op==='tasks')return structuredClone(tasks)
+  if(op==='close_task'){const i=tasks.findIndex(t=>t.task===p.task&&t.id===p.pid);if(i>=0)tasks.splice(i,1);return {}}
+  if(op==='preferences'){a.greeting_at=p.greeting?now():null;a.review_at=p.review?now():null;a.rev++;return {}}
   if(op==='search')return people.filter(x=>(x.name+x.phone+x.chart_no).toLowerCase().includes((p.q||'').toLowerCase()))
   if(op==='register')return add(p)
   if(op==='patient')return structuredClone({...a,visits:visits.filter(x=>x.patient_id===a.id),payments:money.filter(x=>x.pid===a.id),relatives:people.filter(x=>x!==a&&(x.family||x.id)===(a.family||a.id))})

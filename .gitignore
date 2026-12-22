@@ -1,3 +1,8 @@
 node_modules/
 .env*
 .DS_Store
+
+*.dump
+*.dump.gpg
+*.pgpass
+*.pg_service.conf

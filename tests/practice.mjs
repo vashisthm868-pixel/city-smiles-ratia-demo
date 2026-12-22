@@ -4,9 +4,10 @@ import {readFileSync} from 'node:fs'
 const db=new PGlite()
 const sql=name=>readFileSync('supabase/'+name+'.sql','utf8')
 await db.exec(`create role anon;create role authenticated;create role service_role;
- create schema auth; create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz);
+ create schema auth;grant usage on schema auth to authenticated; create table auth.sessions(id uuid,user_id uuid); create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,deleted_at timestamptz);
  create function auth.uid() returns uuid language sql as $$select '00000000-0000-0000-0000-000000000001'::uuid$$;
- create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('aal',current_setting('test.aal'))$$;
+ create function auth.jwt() returns jsonb language sql as $$select jsonb_build_object('aal',current_setting('test.aal'),'session_id',auth.uid())$$;
+ insert into auth.sessions values(auth.uid(),auth.uid());
  insert into auth.users values(auth.uid(),'staff@demo.invalid',now(),null);
  set test.aal='aal1';`)
 await db.exec(sql('clinic'))
@@ -76,7 +77,27 @@ await act('adjust',{...a,qty:-3})
 assert.equal((await act('stock'))[0].qty,2)
 await assert.rejects(act('adjust',{...a,qty:8}),/Reload/)
 assert.ok((await act('audit')).length)
+const day=new Date(Date.now()+19800000).toISOString().slice(0,10)
+await act('edit',{...p,pid,rev:(await get()).rev,dob:day})
+await act('preferences',{pid,rev:(await get()).rev,greeting:true,review:true})
+const tasks=await act('tasks')
+assert.equal(tasks[0].reason,'Birthday')
+await act('close_task',{pid,task:tasks[0].task})
+assert.equal((await act('tasks')).length,0)
 await db.exec('reset role;update city_smiles.staff_access set enabled=false;set role authenticated')
 await assert.rejects(get(),/Staff access/)
+await db.exec("reset role")
+await db.exec('delete from auth.sessions;set role authenticated')
+await assert.rejects(get(),/Session expired/)
+await db.exec('reset role')
+const backup=await db.dumpDataDir()
 await db.close()
+const restored=new PGlite({loadDataDir:backup})
+assert.equal((await restored.query('select count(*)::int n from city_smiles.patients')).rows[0].n,2)
+assert.equal((await restored.query('select paid from city_smiles.visits')).rows[0].paid,4400)
+assert.equal((await restored.query('select count(*)::int n from city_smiles.entries')).rows[0].n,7)
+assert.equal((await restored.query("select encode(bytes,'base64') as data from city_smiles.documents")).rows[0].data,data)
+assert.equal((await restored.query("select enabled from city_smiles.staff_access where email='staff@demo.invalid'")).rows[0].enabled,false)
+await restored.close()
+console.log('Reopened synthetic database and checked balances, records, documents and revoked access')
 console.log('Practice access, patients, records, stock and ledger checks passed')
